@@ -1,5 +1,9 @@
 # Arcadia Telegram Bot
 
+## Functions
+
+- Replaces `x.com` links in new channel posts with `fixupx.com` when the link is a valid URL entity.
+
 ## Setup (uv)
 
 - Create and sync the environment:
