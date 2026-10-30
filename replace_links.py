@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from urllib.parse import urlsplit
 
 from telegram import MessageEntity
 
@@ -54,7 +55,11 @@ def replace_x_links_in_text(
         new_entity = entity
 
         if entity.type == "text_link" and entity.url and "x.com" in entity.url:
-            new_url = entity.url.replace("x.com", "fixupx.com")
+            new_url = (
+                urlsplit(entity.url.replace("x.com", "fixupx.com"))
+                ._replace(query="")
+                .geturl()
+            )
             if new_url != entity.url:
                 new_entity = _clone_entity(entity, offset=new_offset, url=new_url)
                 changed = True
@@ -66,7 +71,11 @@ def replace_x_links_in_text(
             end_index = _utf16_index_to_py_index(text, end_utf16)
             segment = text[start_index:end_index]
             if "x.com" in segment:
-                replaced = segment.replace("x.com", "fixupx.com")
+                replaced = (
+                    urlsplit(segment.replace("x.com", "fixupx.com"))
+                    ._replace(query="")
+                    .geturl()
+                )
                 if replaced != segment:
                     text = text[:start_index] + replaced + text[end_index:]
                     length_shift = _utf16_length(replaced) - _utf16_length(segment)

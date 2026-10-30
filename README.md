@@ -2,7 +2,7 @@
 
 ## Functions
 
-- Replaces `x.com` links in new channel posts with `fixupx.com` when the link is a valid URL entity.
+- Replaces `x.com` links in new channel posts with `fixupx.com` when the link is a valid URL entity, removing query parameters (including tracking parameters) while preserving fragments.
 
 ## Setup (uv)
 

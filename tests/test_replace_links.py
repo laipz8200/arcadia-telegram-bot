@@ -1,3 +1,4 @@
+import pytest
 from telegram import MessageEntity
 
 from replace_links import replace_x_links_in_text
@@ -38,3 +39,52 @@ def test_text_link_entity_updates_url_only() -> None:
     assert changed is True
     assert updated_entities is not None
     assert updated_entities[0].url == "https://fixupx.com/abc"
+
+
+@pytest.mark.parametrize("entity_type", ["url", "text_link"])
+@pytest.mark.parametrize("fragment", ["", "#details"])
+def test_rewrite_removes_tracking_query(entity_type: str, fragment: str) -> None:
+    url = (
+        "https://x.com/ZeroZ_JQ/status/2116077467098353778"
+        "?a=EpVj0PtMIBEeA-jeqp0&s=20" + fragment
+    )
+    expected_url = "https://fixupx.com/ZeroZ_JQ/status/2116077467098353778" + fragment
+    text = url if entity_type == "url" else "Click here"
+    entity = MessageEntity(
+        type=entity_type,
+        offset=0,
+        length=len(text),
+        url=url if entity_type == "text_link" else None,
+    )
+
+    updated_text, updated_entities, changed = replace_x_links_in_text(text, [entity])
+
+    assert changed is True
+    assert updated_text == (expected_url if entity_type == "url" else text)
+    assert updated_entities is not None
+    assert updated_entities[0].offset == 0
+    assert updated_entities[0].length == len(updated_text)
+    assert updated_entities[0].url == (
+        expected_url if entity_type == "text_link" else None
+    )
+
+
+def test_removing_tracking_query_shifts_following_entities() -> None:
+    url = "https://x.com/test?a=tracker&s=20"
+    other_url = "https://example.org/?keep=true"
+    text = f"😀 {url} {other_url}"
+    entities = [
+        MessageEntity(type="url", offset=3, length=len(url)),
+        MessageEntity(type="url", offset=4 + len(url), length=len(other_url)),
+    ]
+
+    updated_text, updated_entities, changed = replace_x_links_in_text(text, entities)
+
+    expected_url = "https://fixupx.com/test"
+    assert updated_text == f"😀 {expected_url} {other_url}"
+    assert changed is True
+    assert updated_entities is not None
+    assert updated_entities[0].offset == 3
+    assert updated_entities[0].length == len(expected_url)
+    assert updated_entities[1].offset == 4 + len(expected_url)
+    assert updated_entities[1].length == len(other_url)
