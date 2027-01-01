@@ -5,7 +5,7 @@ import httpx
 import pytest
 from telegram import Bot, BusinessConnection, Update
 from telegram.error import BadRequest, Forbidden
-from telegram.ext import Application
+from telegram.ext import Application, ContextTypes
 
 from main import register_handlers
 
@@ -49,6 +49,11 @@ def bot() -> MagicMock:
 
 
 def dispatch(bot: MagicMock, *updates: dict, http: AsyncMock | None = None) -> None:
+    errors = []
+
+    async def record_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        errors.append(context.error)
+
     def unexpected_request(request: httpx.Request) -> None:
         pytest.fail(f"Unexpected HTTP request to {request.url}")
 
@@ -59,9 +64,12 @@ def dispatch(bot: MagicMock, *updates: dict, http: AsyncMock | None = None) -> N
             httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client,
         ):
             register_handlers(application, client)
+            application.add_error_handler(record_error)
             for index, data in enumerate(updates):
                 update = Update.de_json({"update_id": index, **data}, bot)
                 await application.process_update(update)
+                if errors:
+                    raise errors[0]
 
     asyncio.run(process())
 
@@ -177,6 +185,21 @@ def test_group_ignores_edits_bot_messages_and_unlinked_text(bot: MagicMock) -> N
     bot.send_message.assert_not_awaited()
     bot.edit_message_text.assert_not_awaited()
     bot.delete_message.assert_not_awaited()
+
+
+def test_group_replies_to_anonymous_admin_posting_as_the_chat(bot: MagicMock) -> None:
+    message = {
+        **GROUP_MESSAGE,
+        **TEXT,
+        "from": {**CONTACT, "is_bot": True},
+        "sender_chat": GROUP_MESSAGE["chat"],
+    }
+    dispatch(bot, {"message": message})
+
+    bot.send_message.assert_awaited_once()
+    reply = bot.send_message.await_args.kwargs
+    assert reply["text"] == CLEAN_URL
+    assert reply["reply_parameters"].message_id == message["message_id"]
 
 
 @pytest.mark.parametrize("error", [BadRequest("Message gone"), Forbidden("Denied")])
@@ -295,6 +318,51 @@ def test_channel_posts_still_work_and_ordinary_dms_are_ignored(bot: MagicMock) -
     assert edit["chat_id"] == -1
     assert edit["business_connection_id"] is None
     assert edit["text"] == CLEAN_URL
+    bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.parametrize("error", [BadRequest("Message gone"), Forbidden("Denied")])
+def test_rejected_channel_edit_reaches_application_error_handler(
+    bot: MagicMock, error
+) -> None:
+    post = {"message_id": 1, "date": 2, "chat": {"id": -1, "type": "channel"}, **TEXT}
+    bot.edit_message_text.side_effect = error
+    with pytest.raises(type(error)) as caught:
+        dispatch(bot, {"channel_post": post})
+
+    assert caught.value is error
+    bot.send_message.assert_not_awaited()
+
+
+def test_channel_edits_repeated_visible_and_labeled_links(bot: MagicMock) -> None:
+    post = {
+        "message_id": 1,
+        "date": 2,
+        "chat": {"id": -1, "type": "channel"},
+        "text": f"{URL} Read {URL}",
+        "entities": [
+            {"type": "url", "offset": 0, "length": len(URL)},
+            {"type": "text_link", "offset": len(URL) + 1, "length": 4, "url": URL},
+            {"type": "url", "offset": len(URL) + 6, "length": len(URL)},
+        ],
+    }
+    dispatch(bot, {"channel_post": post})
+
+    bot.edit_message_text.assert_awaited_once()
+    edit = bot.edit_message_text.await_args.kwargs
+    assert edit["text"] == f"{CLEAN_URL} Read {CLEAN_URL}"
+    assert [(e.type, e.offset, e.length, e.url) for e in edit["entities"]] == [
+        ("url", 0, len(CLEAN_URL), None),
+        ("text_link", len(CLEAN_URL) + 1, 4, CLEAN_URL),
+        ("url", len(CLEAN_URL) + 6, len(CLEAN_URL), None),
+    ]
+
+
+def test_unlinked_private_message_skips_connection_lookup(bot: MagicMock) -> None:
+    dispatch(bot, {"business_message": {**MESSAGE, "text": "Hello"}})
+
+    bot.get_business_connection.assert_not_awaited()
+    bot.edit_message_text.assert_not_awaited()
     bot.send_message.assert_not_awaited()
 
 
