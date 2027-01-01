@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 from telegram import Bot, BusinessConnection, Update
+from telegram.constants import MessageLimit
 from telegram.error import BadRequest, Forbidden
 from telegram.ext import Application, ContextTypes
 
@@ -156,6 +157,24 @@ def test_group_splits_long_replies_between_links(bot: MagicMock) -> None:
     assert [reply["text"] for reply in replies] == [f"{first}\n{second}", third]
     for reply in replies:
         assert reply["reply_parameters"].message_id == message["message_id"]
+
+
+def test_group_skips_oversized_target_without_losing_the_next_link(
+    bot: MagicMock,
+) -> None:
+    oversized = "https://x.com/" + "a" * MessageLimit.MAX_TEXT_LENGTH
+    message = {
+        **GROUP_MESSAGE,
+        "text": "First Next",
+        "entities": [
+            {"type": "text_link", "offset": 0, "length": 5, "url": oversized},
+            {"type": "text_link", "offset": 6, "length": 4, "url": URL},
+        ],
+    }
+    dispatch(bot, {"message": message})
+
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.kwargs["text"] == CLEAN_URL
 
 
 @pytest.mark.parametrize(
@@ -362,6 +381,23 @@ def test_unlinked_private_message_skips_connection_lookup(bot: MagicMock) -> Non
     dispatch(bot, {"business_message": {**MESSAGE, "text": "Hello"}})
 
     bot.get_business_connection.assert_not_awaited()
+    bot.edit_message_text.assert_not_awaited()
+    bot.send_message.assert_not_awaited()
+
+
+def test_rejected_owner_lookup_never_resolves_private_links(
+    bot: MagicMock, caplog
+) -> None:
+    bot.get_business_connection.side_effect = Forbidden("Denied")
+    message = {
+        **MESSAGE,
+        "text": SHORT,
+        "entities": [{"type": "url", "offset": 0, "length": len(SHORT)}],
+    }
+    dispatch(bot, {"business_message": message})
+
+    bot.get_business_connection.assert_awaited_once_with(CONNECTION["id"])
+    assert "Telegram rejected a private chat edit" in caplog.text
     bot.edit_message_text.assert_not_awaited()
     bot.send_message.assert_not_awaited()
 

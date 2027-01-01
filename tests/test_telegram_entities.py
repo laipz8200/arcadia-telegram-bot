@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 import pytest
 from telegram import Chat, Message, MessageEntity
 
+from adapters.telegram import extract_links, replace_links_in_text
 from adapters.x import XResolver
-from replace_links import message_links, replace_links_in_text
 
 
 def rewrite(text: str, entities: list[MessageEntity] | None):
@@ -16,7 +16,7 @@ def rewrite(text: str, entities: list[MessageEntity] | None):
         text=text,
         entities=entities,
     )
-    links = message_links(message)
+    links = extract_links(message)
     targets = asyncio.run(XResolver().resolve(links.values()))
     updated, adjusted = replace_links_in_text(text, message.entities, links, targets)
     return updated, adjusted, bool(targets)
