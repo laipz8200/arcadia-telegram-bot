@@ -6,15 +6,15 @@ Turn `x.com` links into `fixupx.com` links without tracking parameters.
 
 <p><img src="docs/group-reply.svg" width="560" alt="In a group, you share x.com/telegram?s=20. Arcadia replies with fixupx.com/telegram and leaves your message intact."></p>
 
-**[<img src="docs/icons/telegram.svg" width="18" height="18" align="absmiddle" alt=""> Follow @ningxueye on Telegram](https://t.me/ningxueye)**
+[![Follow @ningxueye on Telegram](docs/telegram-badge.svg)](https://t.me/ningxueye)
 
 </div>
 
 | Chat | What Arcadia does |
 | --- | --- |
-| [<img src="docs/icons/groups.svg" width="18" height="18" align="absmiddle" alt=""> Groups and supergroups](#groups-and-supergroups) | Replies with clean links and leaves the original intact. |
-| [<img src="docs/icons/channel.svg" width="18" height="18" align="absmiddle" alt=""> Channels](#channels) | Edits new posts in place. |
-| [<img src="docs/icons/private.svg" width="18" height="18" align="absmiddle" alt=""> Private chats](#private-chats) | Edits your outgoing messages in connected chats. |
+| [Groups and supergroups](#groups-and-supergroups) | Replies with clean links and leaves the original intact. |
+| [Channels](#channels) | Edits new posts in place. |
+| [Private chats](#private-chats) | Edits your outgoing messages in connected chats. |
 
 Arcadia handles visible URLs and links behind text in messages and media captions. It removes the entire query string and keeps fragments like `#details`. Links without a path, such as `x.com` and `https://x.com/?s=20`, stay unchanged.
 
