@@ -1,13 +1,15 @@
 import asyncio
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 from telegram import Bot, BusinessConnection, Update
 from telegram.constants import MessageLimit
-from telegram.error import BadRequest, Forbidden
+from telegram.error import BadRequest, Conflict, Forbidden
 from telegram.ext import Application, ContextTypes
 
+from bot_logging import BotFormatter
 from main import register_handlers
 
 OWNER = {"id": 10, "first_name": "Owner", "is_bot": False}
@@ -49,6 +51,10 @@ def bot() -> MagicMock:
     return bot
 
 
+def events(caplog) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if hasattr(record, "event")]
+
+
 def dispatch(bot: MagicMock, *updates: dict, http: AsyncMock | None = None) -> None:
     errors = []
 
@@ -77,8 +83,10 @@ def dispatch(bot: MagicMock, *updates: dict, http: AsyncMock | None = None) -> N
 
 @pytest.mark.parametrize("chat_type", ["group", "supergroup"])
 def test_group_replies_with_only_distinct_corrected_links(
-    bot: MagicMock, chat_type: str
+    bot: MagicMock, chat_type: str, caplog, monkeypatch
 ) -> None:
+    monkeypatch.setattr("adapters.telegram.monotonic", iter([10.0, 10.084]).__next__)
+    caplog.set_level(logging.INFO, logger="adapters")
     other = "x.com/another?s=20"
     message = {
         **GROUP_MESSAGE,
@@ -98,6 +106,17 @@ def test_group_replies_with_only_distinct_corrected_links(
 
     dispatch(bot, {"message": message})
 
+    (delivery,) = events(caplog)
+    assert delivery.event == "delivery"
+    assert delivery.update_id == 0
+    assert delivery.fields == {
+        "scope": "group",
+        "action": "reply",
+        "links": 3,
+        "targets": 2,
+        "replies_sent": 1,
+        "duration_ms": 84,
+    }
     bot.send_message.assert_awaited_once()
     reply = bot.send_message.await_args.kwargs
     assert reply["chat_id"] == -1
@@ -159,6 +178,58 @@ def test_group_splits_long_replies_between_links(bot: MagicMock) -> None:
         assert reply["reply_parameters"].message_id == message["message_id"]
 
 
+def test_failed_second_reply_reports_only_confirmed_sends(
+    bot: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.INFO, logger="adapters")
+    bot.send_message.side_effect = [None, Forbidden(f"Private error {URL}")]
+    message = {
+        **GROUP_MESSAGE,
+        "text": "a b",
+        "entities": [
+            {
+                "type": "text_link",
+                "offset": i * 2,
+                "length": 1,
+                "url": f"https://x.com/{letter * 2500}",
+            }
+            for i, letter in enumerate("ab")
+        ],
+    }
+    dispatch(bot, {"message": message})
+
+    (failure,) = events(caplog)
+    assert failure.levelno == logging.WARNING
+    assert failure.event == "delivery_failed"
+    assert failure.fields["stage"] == "reply"
+    assert failure.fields["replies_sent"] == 1
+    assert failure.fields["error"] == "Forbidden"
+    assert "Private error" not in BotFormatter().format(failure)
+
+
+def test_all_oversized_targets_are_not_reported_as_delivered(
+    bot: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.INFO, logger="adapters")
+    message = {
+        **GROUP_MESSAGE,
+        "text": "Read",
+        "entities": [
+            {
+                "type": "text_link",
+                "offset": 0,
+                "length": 4,
+                "url": "https://x.com/" + "a" * MessageLimit.MAX_TEXT_LENGTH,
+            }
+        ],
+    }
+    dispatch(bot, {"message": message})
+    (skip,) = events(caplog)
+    assert skip.event == "skipped"
+    assert skip.fields["reason"] == "oversized"
+    bot.send_message.assert_not_awaited()
+
+
 def test_group_skips_oversized_target_without_losing_the_next_link(
     bot: MagicMock,
 ) -> None:
@@ -192,7 +263,10 @@ def test_group_skips_links_that_need_no_correction(bot: MagicMock, url: str) -> 
     bot.send_message.assert_not_awaited()
 
 
-def test_group_ignores_edits_bot_messages_and_unlinked_text(bot: MagicMock) -> None:
+def test_group_ignores_edits_bot_messages_and_unlinked_text(
+    bot: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="adapters")
     message = {**GROUP_MESSAGE, **TEXT}
     dispatch(
         bot,
@@ -201,6 +275,10 @@ def test_group_ignores_edits_bot_messages_and_unlinked_text(bot: MagicMock) -> N
         {"message": {**message, "entities": []}},
     )
 
+    assert [(r.update_id, r.levelname, r.fields["reason"]) for r in events(caplog)] == [
+        (1, "DEBUG", "bot_sender"),
+        (2, "DEBUG", "no_links"),
+    ]
     bot.send_message.assert_not_awaited()
     bot.edit_message_text.assert_not_awaited()
     bot.delete_message.assert_not_awaited()
@@ -313,6 +391,24 @@ def test_connection_update_revokes_permission(bot: MagicMock, changes: dict) -> 
     bot.edit_message_text.assert_not_awaited()
 
 
+def test_connection_logs_permissions_without_identifiers(
+    bot: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.INFO, logger="adapters")
+    connection = {**CONNECTION, "id": "private-connection-id"}
+    dispatch(
+        bot,
+        {"business_connection": connection},
+        {"business_connection": connection},
+        {"business_connection": {**connection, "is_enabled": False}},
+    )
+    enabled, disabled = events(caplog)
+    assert enabled.event == disabled.event == "connection_updated"
+    assert enabled.fields == {"enabled": True, "editable": True}
+    assert disabled.fields == {"enabled": False, "editable": False}
+    assert "private-connection-id" not in BotFormatter().format(enabled)
+
+
 @pytest.mark.parametrize(
     "error", [BadRequest("Message can't be edited"), Forbidden("Denied")]
 )
@@ -342,7 +438,7 @@ def test_channel_posts_still_work_and_ordinary_dms_are_ignored(bot: MagicMock) -
 
 @pytest.mark.parametrize("error", [BadRequest("Message gone"), Forbidden("Denied")])
 def test_rejected_channel_edit_reaches_application_error_handler(
-    bot: MagicMock, error
+    bot: MagicMock, error, caplog
 ) -> None:
     post = {"message_id": 1, "date": 2, "chat": {"id": -1, "type": "channel"}, **TEXT}
     bot.edit_message_text.side_effect = error
@@ -350,10 +446,19 @@ def test_rejected_channel_edit_reaches_application_error_handler(
         dispatch(bot, {"channel_post": post})
 
     assert caught.value is error
+    (failure,) = events(caplog)
+    assert failure.levelno == logging.ERROR
+    assert failure.event == "delivery_failed"
+    assert failure.fields["scope"] == "channel"
+    assert failure.fields["stage"] == "edit_text"
+    assert failure.fields["error"] == type(error).__name__
     bot.send_message.assert_not_awaited()
 
 
-def test_channel_edits_repeated_visible_and_labeled_links(bot: MagicMock) -> None:
+def test_channel_edits_repeated_visible_and_labeled_links(
+    bot: MagicMock, caplog
+) -> None:
+    caplog.set_level(logging.INFO, logger="adapters")
     post = {
         "message_id": 1,
         "date": 2,
@@ -367,6 +472,8 @@ def test_channel_edits_repeated_visible_and_labeled_links(bot: MagicMock) -> Non
     }
     dispatch(bot, {"channel_post": post})
 
+    (delivery,) = events(caplog)
+    assert delivery.fields["replacements"] == 3
     bot.edit_message_text.assert_awaited_once()
     edit = bot.edit_message_text.await_args.kwargs
     assert edit["text"] == f"{CLEAN_URL} Read {CLEAN_URL}"
@@ -397,14 +504,19 @@ def test_rejected_owner_lookup_never_resolves_private_links(
     dispatch(bot, {"business_message": message})
 
     bot.get_business_connection.assert_awaited_once_with(CONNECTION["id"])
-    assert "Telegram rejected a private chat edit" in caplog.text
+    (failure,) = events(caplog)
+    assert failure.event == "owner_lookup_failed"
+    assert failure.levelno == logging.WARNING
+    assert failure.fields["stage"] == "owner_lookup"
+    assert "edit" not in failure.getMessage()
     bot.edit_message_text.assert_not_awaited()
     bot.send_message.assert_not_awaited()
 
 
 def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
-    bot: MagicMock,
+    bot: MagicMock, caplog
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger="adapters")
     second_started = asyncio.Event()
     other = "https://www.bilibili.com/video/av123"
 
@@ -425,8 +537,22 @@ def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
             for i, url in enumerate(links)
         ],
     }
-    dispatch(bot, {"message": message}, http=http)
+    dispatch(bot, {"update_id": 1042, "message": message}, http=http)
 
+    assert {r.update_id for r in events(caplog)} == {1042}
+    assert sum(r.event == "lookup" for r in events(caplog)) == 2
+    assert events(caplog)[-1].event == "delivery"
+    output = " ".join(BotFormatter().format(r) for r in events(caplog))
+    for private in [
+        SHORT,
+        "AbC123x",
+        "Another",
+        URL,
+        VIDEO,
+        "share=xyz",
+        message["text"],
+    ]:
+        assert private not in output
     assert http.await_count == 2
     bot.send_message.assert_awaited_once()
     assert bot.send_message.await_args.kwargs["text"] == (
@@ -463,8 +589,9 @@ def test_channel_expands_visible_link_and_preserves_formatting(bot: MagicMock) -
 
 
 def test_private_caption_edit_preserves_label_and_skips_clean_update(
-    bot: MagicMock,
+    bot: MagicMock, caplog
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger="adapters")
     clean = f"{VIDEO}?p=3"
     http = AsyncMock(
         return_value=httpx.Response(302, headers={"Location": clean + "&t=12"})
@@ -491,6 +618,11 @@ def test_private_caption_edit_preserves_label_and_skips_clean_update(
     edit = bot.edit_message_caption.await_args.kwargs
     assert edit["caption"] == "Watch"
     assert edit["caption_entities"][0].url == clean
+    delivery, skip = [r for r in events(caplog) if r.name == "adapters.telegram"]
+    assert (delivery.update_id, delivery.fields["action"]) == (0, "edit_caption")
+    assert delivery.fields["replacements"] == 1
+    assert (skip.update_id, skip.fields["reason"]) == (1, "no_changes")
+    assert skip.levelno == logging.DEBUG
 
 
 def test_ignored_messages_never_resolve_short_links(bot: MagicMock) -> None:
@@ -521,9 +653,10 @@ def test_ignored_messages_never_resolve_short_links(bot: MagicMock) -> None:
 
 
 def test_unresolved_short_links_stay_untouched_alongside_x_links(
-    bot: MagicMock,
+    bot: MagicMock, caplog
 ) -> None:
-    http = AsyncMock(side_effect=httpx.ReadTimeout("timeout"))
+    caplog.set_level(logging.INFO, logger="adapters")
+    http = AsyncMock(side_effect=httpx.ReadTimeout(f"timeout {SHORT}"))
     message = {
         **MESSAGE,
         "text": f"{SHORT} {URL}",
@@ -535,6 +668,54 @@ def test_unresolved_short_links_stay_untouched_alongside_x_links(
     dispatch(bot, {"business_message": message}, http=http)
 
     assert bot.edit_message_text.await_args.kwargs["text"] == f"{SHORT} {CLEAN_URL}"
+    failure, delivery = events(caplog)
+    assert failure.event == "lookup_failed"
+    assert failure.levelno == logging.WARNING
+    assert failure.fields["error"] == "ReadTimeout"
+    assert SHORT not in BotFormatter().format(failure)
+    assert delivery.fields["action"] == "edit_text"
+    assert delivery.fields["replacements"] == 1
+    assert failure.update_id == delivery.update_id == 0
+
+
+def test_polling_failure_without_update(bot: MagicMock, caplog) -> None:
+    async def check() -> None:
+        async with (
+            Application.builder().bot(bot).build() as app,
+            httpx.AsyncClient() as client,
+        ):
+            register_handlers(app, client)
+            await app.process_error(None, Conflict("private details"))
+
+    asyncio.run(check())
+    (failure,) = events(caplog)
+    assert failure.event == "polling_failed"
+    assert failure.update_id is None
+    assert failure.fields["error"] == "Conflict"
+    assert "private details" not in BotFormatter().format(failure)
+
+
+def test_unexpected_update_error_reaches_application_once(
+    bot: MagicMock, caplog
+) -> None:
+    error = RuntimeError(f"private details {SHORT}")
+    http = AsyncMock(side_effect=error)
+    message = {
+        **GROUP_MESSAGE,
+        "text": SHORT,
+        "entities": [{"type": "url", "offset": 0, "length": len(SHORT)}],
+    }
+    with pytest.raises(RuntimeError) as caught:
+        dispatch(bot, {"update_id": 123, "message": message}, http=http)
+
+    assert caught.value is error
+    (failure,) = events(caplog)
+    assert failure.levelno == logging.ERROR
+    assert failure.update_id == 123
+    assert failure.event == "resolution_failed"
+    assert failure.fields["stage"] == "resolve"
+    assert failure.fields["error"] == "RuntimeError"
+    assert "private details" not in BotFormatter().format(failure)
 
 
 def test_group_skips_non_video_redirects_and_already_clean_links(

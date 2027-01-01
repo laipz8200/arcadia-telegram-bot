@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from time import monotonic
 
 from telegram import Bot, BusinessConnection, Chat, Message, MessageEntity, Update
 from telegram.constants import MessageLimit
@@ -13,7 +14,8 @@ from telegram.ext import (
 )
 
 from application import CleanLinks
-from domain import DeliveryPlan, Edit, MessageLinks, Reply, Scope
+from bot_logging import error_fields, event, log_update
+from domain import DeliveryPlan, Edit, Ignore, MessageLinks, Reply, Scope
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,7 @@ class TelegramAdapter:
         self._owners: dict[str, int | None] = {}
 
     def register_handlers(self, application: Application) -> None:
+        application.add_error_handler(self._handle_error)
         application.add_handler(BusinessConnectionHandler(self._handle_connection))
         application.add_handler(
             MessageHandler(
@@ -48,11 +51,43 @@ class TelegramAdapter:
             )
         )
 
+    @staticmethod
+    async def _handle_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        error = context.error
+        if error is None:
+            return
+        if update is None:
+            logger.error(
+                "Polling failed", extra=event("polling_failed", **error_fields(error))
+            )
+            return
+
+        # Telegram creates a fresh callback context but passes the original
+        # exception to every error handler. Preserve its type and identity.
+        details = vars(error).pop("_arcadia_event", None)
+        if details is None:
+            details = event("update_failed", **error_fields(error))
+            if isinstance(update, Update):
+                details["update_id"] = update.update_id
+        logger.error("Update failed", extra=details)
+
     async def _handle_connection(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
         if connection := update.business_connection:
-            self._owners[connection.id] = _editable_owner(connection)
+            owner = _editable_owner(connection)
+            if connection.id in self._owners and self._owners[connection.id] == owner:
+                return
+            self._owners[connection.id] = owner
+            with log_update(update.update_id):
+                logger.info(
+                    "Business connection updated",
+                    extra=event(
+                        "connection_updated",
+                        enabled=connection.is_enabled,
+                        editable=owner is not None,
+                    ),
+                )
 
     async def _is_authorized_owner(self, message: Message, bot: Bot) -> bool:
         connection_id = message.business_connection_id
@@ -72,46 +107,129 @@ class TelegramAdapter:
 
     async def handle(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
-        if message is None or not (message.text or message.caption):
+        if message is None:
             return
-        links = extract_links(message)
+        if update.message is not None:
+            scope = Scope.GROUP
+        elif update.channel_post is not None:
+            scope = Scope.CHANNEL
+        else:
+            scope = Scope.PRIVATE
+
+        with log_update(update.update_id):
+            await self._handle_message(message, scope, context.bot)
+
+    async def _handle_message(self, message: Message, scope: Scope, bot: Bot) -> None:
+        started = monotonic()
+        links = extract_links(message) if message.text or message.caption else {}
+        details = dict(scope=scope.name.lower(), links=len(links))
         if not links:
+            logger.debug(
+                "Skipped message", extra=event("skipped", reason="no_links", **details)
+            )
             return
 
-        urls = tuple(links.values())
+        # Anonymous admins can appear as a bot acting on behalf of the chat.
+        bot_only = (
+            scope is Scope.GROUP
+            and message.from_user is not None
+            and message.from_user.is_bot
+            and message.sender_chat is None
+        )
+        stage = "owner_lookup"
+        counts: dict[str, int] = {}
         try:
-            if update.message is not None:
-                # Anonymous admins can appear as a bot acting on behalf of the chat.
-                bot_only = (
-                    message.from_user is not None
-                    and message.from_user.is_bot
-                    and message.sender_chat is None
-                )
-                request = MessageLinks(Scope.GROUP, urls, bot_only=bot_only)
-            elif update.channel_post is not None:
-                request = MessageLinks(Scope.CHANNEL, urls)
-            else:
-                owner = await self._is_authorized_owner(message, context.bot)
-                request = MessageLinks(Scope.PRIVATE, urls, authorized_owner=owner)
-
+            owner = scope is Scope.PRIVATE and await self._is_authorized_owner(
+                message, bot
+            )
+            request = MessageLinks(
+                scope, tuple(links.values()), bot_only=bot_only, authorized_owner=owner
+            )
+            stage = "resolve"
             plan = await self._clean_links.execute(request)
-            await self.apply(message, links, plan)
-        except (BadRequest, Forbidden) as error:
-            if update.channel_post is not None:
-                raise
-            if update.message is not None:
-                logger.warning("Telegram rejected a group reply: %s", error)
+            if isinstance(plan, Ignore):
+                reason = "no_changes"
+                if bot_only:
+                    reason = "bot_sender"
+                elif scope is Scope.PRIVATE and not owner:
+                    reason = "unauthorized_sender"
+                logger.debug(
+                    "Skipped message", extra=event("skipped", reason=reason, **details)
+                )
+                return
+
+            if isinstance(plan, Reply):
+                stage = "reply"
             else:
-                # Telegram also enforces a per-chat window for business edits.
-                logger.warning("Telegram rejected a private chat edit: %s", error)
+                stage = "edit_text" if message.text else "edit_caption"
+            await self.apply(message, links, plan, counts)
+        except Exception as error:
+            event_name = {
+                "owner_lookup": "owner_lookup_failed",
+                "resolve": "resolution_failed",
+            }.get(stage, "delivery_failed")
+            failure = event(
+                event_name,
+                stage=stage,
+                **details,
+                **counts,
+                **error_fields(error),
+                duration_ms=round((monotonic() - started) * 1000),
+            )
+            if (
+                scope is Scope.CHANNEL
+                or stage == "resolve"
+                or not isinstance(error, (BadRequest, Forbidden))
+            ):
+                vars(error)["_arcadia_event"] = failure
+                raise
+            if stage == "owner_lookup":
+                label = "a business connection lookup"
+            elif stage == "reply":
+                label = "a group reply"
+            else:
+                label = "a private chat edit"
+            logger.warning("Telegram rejected %s", label, extra=failure)
+            return
+
+        if isinstance(plan, Reply) and counts["replies_sent"] == 0:
+            return
+        logger.info(
+            "Delivered links",
+            extra=event(
+                "delivery",
+                action=stage,
+                **details,
+                **counts,
+                duration_ms=round((monotonic() - started) * 1000),
+            ),
+        )
 
     @staticmethod
     async def apply(
-        message: Message, links: Mapping[MessageEntity, str], plan: DeliveryPlan
+        message: Message,
+        links: Mapping[MessageEntity, str],
+        plan: DeliveryPlan,
+        counts: dict[str, int] | None = None,
     ) -> None:
+        """Record progress after each successful API call, even for split replies."""
+        if counts is None:
+            counts = {}
         if isinstance(plan, Reply):
+            counts["replies_sent"] = 0
             for reply in iter_link_replies(plan.ordered_targets):
                 await message.reply_text(reply, do_quote=True)
+                counts["replies_sent"] += 1
+            counts["targets"] = sum(
+                len(url) <= MessageLimit.MAX_TEXT_LENGTH for url in plan.ordered_targets
+            )
+            if oversized := len(plan.ordered_targets) - counts["targets"]:
+                logger.warning(
+                    "Skipped oversized links",
+                    extra=event(
+                        "skipped", scope="group", reason="oversized", skipped=oversized
+                    ),
+                )
         elif isinstance(plan, Edit) and (text := message.text or message.caption):
             entities = message.entities if message.text else message.caption_entities
             updated, adjusted = replace_links_in_text(
@@ -121,6 +239,9 @@ class TelegramAdapter:
                 await message.edit_text(updated, entities=adjusted)
             else:
                 await message.edit_caption(updated, caption_entities=adjusted)
+            counts["replacements"] = sum(
+                url in plan.replacements for url in links.values()
+            )
 
 
 def extract_links(message: Message) -> dict[MessageEntity, str]:

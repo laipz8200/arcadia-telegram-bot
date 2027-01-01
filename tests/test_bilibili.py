@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from unittest.mock import AsyncMock
 
 import httpx
@@ -53,7 +54,9 @@ def test_unrelated_links_do_not_trigger_requests() -> None:
     client.head.assert_not_awaited()
 
 
-def test_only_one_head_per_code_and_part_overrides_are_not_cached() -> None:
+def test_only_one_head_per_code_and_part_overrides_are_not_cached(caplog) -> None:
+    caplog.set_level(logging.DEBUG, logger="adapters.bilibili")
+
     async def check() -> None:
         handler = AsyncMock(return_value=redirect(f"{VIDEO}/?share_source=copy&p=2"))
         async with httpx.AsyncClient(
@@ -73,6 +76,21 @@ def test_only_one_head_per_code_and_part_overrides_are_not_cached() -> None:
         assert str(request.url) == SHORT
 
     asyncio.run(check())
+    lookups = [r for r in caplog.records if getattr(r, "event", None) == "lookup"]
+    assert [r.fields["source"] for r in lookups] == ["redirect", "cache"]
+    assert lookups[0].fields["status"] == 302
+
+
+def test_lookup_failure_includes_status_without_the_url(caplog) -> None:
+    client = AsyncMock(spec=httpx.AsyncClient)
+    client.head.return_value = httpx.Response(503, headers={"Location": VIDEO})
+    assert asyncio.run(BilibiliResolver(client).resolve([SHORT])) == {}
+    (failure,) = caplog.records
+    assert failure.event == "lookup_failed"
+    assert failure.fields["status"] == 503
+    assert failure.fields["reason"] == "no_redirect"
+    assert SHORT not in str(failure.fields)
+    assert VIDEO not in str(failure.fields)
 
 
 @pytest.mark.parametrize(

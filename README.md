@@ -80,6 +80,25 @@ Telegram requires an [incoming message in the last 24 hours](https://core.telegr
 
 ## Troubleshooting
 
+### Follow a message through the logs
+
+By default, Arcadia writes polling events, permission changes, confirmed
+deliveries and failures to the terminal or the [systemd journal](deploy/README.md#after-setup).
+An `update_id` links the resolver and delivery entries for one Telegram update.
+For example, if a short link times out but the same message contains a valid X
+link, you'll see `event=lookup_failed` followed by `event=delivery` with the
+same ID.
+
+To see why a message was skipped or whether a short link used the cache, start
+the local bot with debug logging.
+
+```bash
+LOG_LEVEL=DEBUG uv run --locked --no-dev python -m main
+```
+
+See the [log examples and event guide](docs/logging.md) for field meanings,
+privacy limits and the UML diagrams.
+
 ### The bot only replies when addressed directly in a group
 
 Try `/test@YourBot https://x.com/telegram` with your bot's username in place of `YourBot`. If that works but the link alone gets no reply, the group may still be using the previous [privacy setting](https://core.telegram.org/bots/features#privacy-mode).

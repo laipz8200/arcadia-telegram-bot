@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from collections import OrderedDict
 from collections.abc import Iterable
@@ -7,6 +8,10 @@ from time import monotonic
 from urllib.parse import parse_qsl, urlsplit
 
 import httpx
+
+from bot_logging import event
+
+logger = logging.getLogger(__name__)
 
 _VIDEO_ID = re.compile(r"BV[A-Za-z0-9]{10}|av[0-9]+")
 _VIDEO = re.compile(
@@ -50,16 +55,39 @@ class BilibiliResolver:
         cached = self._cache.get(code)
         if cached and cached.expires_at > monotonic():
             self._cache.move_to_end(code)
+            logger.debug(
+                "Reused short link",
+                extra=event("lookup", resolver="bilibili", source="cache"),
+            )
             return cached
 
+        started = monotonic()
         try:
             response = await self._client.head(
                 f"https://b23.tv/{code}", follow_redirects=False, timeout=3.0
             )
-        except (httpx.HTTPError, httpx.InvalidURL):
+        except (httpx.HTTPError, httpx.InvalidURL) as error:
+            logger.warning(
+                "Short link lookup failed",
+                extra=event(
+                    "lookup_failed",
+                    resolver="bilibili",
+                    error=type(error).__name__,
+                    duration_ms=round((monotonic() - started) * 1000),
+                ),
+            )
             return None
 
+        details = dict(
+            resolver="bilibili",
+            status=response.status_code,
+            duration_ms=round((monotonic() - started) * 1000),
+        )
         if not response.has_redirect_location:
+            logger.warning(
+                "Short link did not redirect",
+                extra=event("lookup_failed", reason="no_redirect", **details),
+            )
             return None
         location = response.headers["location"]
         match = _VIDEO.match(location)
@@ -68,6 +96,10 @@ class BilibiliResolver:
             or not _VIDEO_ID.fullmatch(match[1])
             or not urlsplit(location).netloc
         ):
+            logger.debug(
+                "Skipped non-video redirect",
+                extra=event("lookup", reason="non_video", **details),
+            )
             return None
 
         target = _CachedVideo(
@@ -77,6 +109,9 @@ class BilibiliResolver:
         self._cache.move_to_end(code)
         if len(self._cache) > _CACHE_SIZE:
             self._cache.popitem(last=False)
+        logger.debug(
+            "Resolved short link", extra=event("lookup", source="redirect", **details)
+        )
         return target
 
     async def resolve(self, urls: Iterable[str]) -> dict[str, str]:
@@ -93,6 +128,15 @@ class BilibiliResolver:
             elif short:
                 pending.setdefault(code, []).append(url)
 
+        logger.debug(
+            "Matched Bilibili links",
+            extra=event(
+                "resolution",
+                resolver="bilibili",
+                direct=len(videos),
+                short_codes=len(pending),
+            ),
+        )
         if not pending:
             return videos
 

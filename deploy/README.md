@@ -62,5 +62,16 @@ open a shell on the server with `runuser -u arcadia-telegram-bot -- env XDG_RUNT
 | Restart after editing the token file | `systemctl --user restart arcadia-telegram-bot` |
 | Stop the bot and disable startup | `systemctl --user disable --now arcadia-telegram-bot` |
 
+For [bot diagnostics](../docs/logging.md), add `LOG_LEVEL=DEBUG` on its own line
+in `~/.config/arcadia-telegram-bot/bot.env` and restart the service. Remove
+that line and restart to restore the default `INFO` level. This setting affects
+the bot, leaving the launcher's update logs unchanged.
+
+To follow one update, replace `1042` with its ID from the journal.
+
+```bash
+journalctl --user -u arcadia-telegram-bot --since today -o cat | grep -w 'update_id=1042'
+```
+
 The launcher and unit file are installed separately from the bot. Rerun the
 installer to upgrade them. It reuses the saved token.

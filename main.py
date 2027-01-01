@@ -8,14 +8,15 @@ from adapters.bilibili import BilibiliResolver
 from adapters.telegram import ALLOWED_UPDATES, TelegramAdapter
 from adapters.x import XResolver
 from application import CleanLinks
+from bot_logging import configure_logging, error_fields, event
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("main")
 
 
 def _get_bot_token() -> str:
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     if not token:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN is not set")
+        raise SystemExit("TELEGRAM_BOT_TOKEN is not set")
     return token
 
 
@@ -33,15 +34,19 @@ def run_bot() -> None:
 
     application = Application.builder().token(token).post_shutdown(close_client).build()
     register_handlers(application, client)
-    logger.info("Starting bot polling")
+    logger.info("Starting bot polling", extra=event("polling_starting"))
     application.run_polling(allowed_updates=ALLOWED_UPDATES)
+    logger.info("Bot polling stopped", extra=event("polling_stopped"))
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
-    # HTTPX logs full request URLs, including short codes and bot tokens, at INFO.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    run_bot()
+    configure_logging(os.getenv("LOG_LEVEL", "INFO"))
+    try:
+        run_bot()
+    except Exception as error:
+        # Telegram includes the rejected token in the startup exception.
+        logger.critical("Bot exited", extra=event("bot_failed", **error_fields(error)))
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":
