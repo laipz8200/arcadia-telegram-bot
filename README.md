@@ -36,6 +36,8 @@ uv sync
 uv run python main.py
 ```
 
+On a Linux server, [install Arcadia as a user service](deploy/README.md) to start at boot and follow updates to `main` automatically.
+
 ## Connect a chat
 
 ### Groups and supergroups
