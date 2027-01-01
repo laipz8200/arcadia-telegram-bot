@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="#126ac4">
+  <style>@media (prefers-color-scheme: dark) { svg { fill: #64b4ff } }</style>
+  <circle cx="8.5" cy="7.5" r="4"/>
+  <circle cx="17.5" cy="8.5" r="3.25"/>
+  <path d="M1 19c0-3.4 3.4-5.7 7.5-5.7S16 15.6 16 19q0 1.5-1.5 1.5h-12Q1 20.5 1 19Zm14.5-5.4c4.2-.8 7.5 1.6 7.5 4.7q0 1.5-1.5 1.5h-3.7c.4-2.3-.6-4.6-2.3-6.2Z"/>
+</svg>
