@@ -6,9 +6,12 @@ The bot replaces `x.com` links with `fixupx.com` in new channel posts and in
 messages you send or edit in private chats connected through **Chat Automation**.
 It edits visible URLs and links behind text in both messages and media captions.
 
-For example, `https://x.com/user/status/123?s=20#details` becomes
-`https://fixupx.com/user/status/123#details`. The bot removes all query
-parameters and keeps the fragment.
+The bot leaves links without a path unchanged, including `x.com`,
+`https://x.com/`, and `https://x.com/?s=20`.
+
+When a link has a path, the bot removes all query parameters and keeps the
+fragment. For example, `https://x.com/user/status/123?s=20#details` becomes
+`https://fixupx.com/user/status/123#details`.
 
 ## Private chats
 

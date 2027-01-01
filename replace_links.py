@@ -4,7 +4,8 @@ from urllib.parse import urlsplit
 
 from telegram import MessageEntity
 
-_X_HOST = re.compile(r"^((?:https?:)?//)?(?:www\.)?x\.com(?=[/?#]|$)", re.IGNORECASE)
+# Require a nonempty path segment before any query or fragment.
+_X_HOST = re.compile(r"^((?:https?:)?//)?(?:www\.)?x\.com(?=/+[^/?#\s])", re.IGNORECASE)
 
 
 def _rewrite_x_url(url: str) -> str:
