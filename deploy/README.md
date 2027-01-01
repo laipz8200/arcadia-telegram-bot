@@ -1,6 +1,6 @@
 # Automatic updates on Linux
 
-Install Arcadia once as a systemd user service. It starts at boot and checks
+Install `arcadia-telegram-bot` as a systemd user service. It starts at boot and checks
 `origin/main` about once a minute. The server pulls from GitHub over HTTPS.
 GitHub needs no access to the server.
 
@@ -46,10 +46,10 @@ Run these commands on the server as needed.
 
 | Task | Command |
 | --- | --- |
-| Follow bot and update logs | `journalctl --user -u arcadia -f` |
+| Follow bot and update logs | `journalctl --user -u arcadia-telegram-bot -f` |
 | Show deployed commit | `readlink ~/.local/share/arcadia-telegram-bot/current` |
-| Restart after editing the token file | `systemctl --user restart arcadia` |
-| Stop the bot and disable startup | `systemctl --user disable --now arcadia` |
+| Restart after editing the token file | `systemctl --user restart arcadia-telegram-bot` |
+| Stop the bot and disable startup | `systemctl --user disable --now arcadia-telegram-bot` |
 
 The launcher and unit file are installed separately from the bot. Rerun the
 installer to upgrade them. It reuses the saved token.

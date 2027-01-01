@@ -1,5 +1,5 @@
 [Unit]
-Description=Arcadia Telegram bot and automatic updates
+Description=arcadia-telegram-bot with automatic updates
 
 [Service]
 Type=exec

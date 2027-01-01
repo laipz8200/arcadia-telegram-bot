@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Arcadia in the foreground and follow origin/main from the server."""
+"""Run arcadia-telegram-bot in the foreground and follow origin/main from the server."""
 
 import argparse
 import fcntl
@@ -152,7 +152,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     if not all(Path(name).exists() for name in (".git", "main.py", "uv.lock")):
-        parser.error("Run this command from the Arcadia repository root.")
+        parser.error("Run this command from the arcadia-telegram-bot repository root.")
 
     # Only the polling process needs the token. Each release owns its environment.
     token = os.environ.pop("TELEGRAM_BOT_TOKEN", "")
@@ -169,14 +169,14 @@ def main() -> None:
             prepare(fetch_main(), Path(directory))
         return
     if not token:
-        raise SystemExit("Set TELEGRAM_BOT_TOKEN before starting Arcadia.")
+        raise SystemExit("Set TELEGRAM_BOT_TOKEN before starting arcadia-telegram-bot.")
 
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (STATE / "lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("The Arcadia launcher is already running.") from None
+            raise SystemExit("arcadia-telegram-bot is already running.") from None
         bot = Bot(token)
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         signal.signal(signal.SIGHUP, signal.default_int_handler)

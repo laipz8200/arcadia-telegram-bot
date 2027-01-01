@@ -2,6 +2,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
+unit=arcadia-telegram-bot.service
 
 # With a host argument, send just the installer and service files over SSH.
 if (( $# > 1 )); then
@@ -9,13 +10,13 @@ if (( $# > 1 )); then
     exit 2
 fi
 if (( $# == 1 )); then
-    COPYFILE_DISABLE=1 tar -cf - install.sh arcadia.service run.py |
+    COPYFILE_DISABLE=1 tar -cf - install.sh "$unit" run.py |
         ssh -- "$1" 'set -eu
             umask 077
-            dir="$HOME/.cache/arcadia-installer"
+            dir="$HOME/.cache/arcadia-telegram-bot/installer"
             mkdir -p "$dir"
             tar -xf - -C "$dir"'
-    exec ssh -t -- "$1" 'bash ~/.cache/arcadia-installer/install.sh'
+    exec ssh -t -- "$1" 'bash ~/.cache/arcadia-telegram-bot/installer/install.sh'
 fi
 
 repo="$HOME/arcadia-telegram-bot"
@@ -25,7 +26,7 @@ units="$HOME/.config/systemd/user"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 
 if [[ ! -f "$repo/main.py" || ! -f "$repo/uv.lock" ]] || ! git -C "$repo" remote get-url origin >/dev/null; then
-    echo "Clone Arcadia into $repo with an origin remote first." >&2
+    echo "Clone arcadia-telegram-bot into $repo with an origin remote first." >&2
     exit 1
 fi
 if ! command -v uv >/dev/null; then
@@ -47,8 +48,8 @@ if [[ $(loginctl show-user "$(id -un)" -p Linger --value) != yes ]]; then
     loginctl enable-linger "$(id -un)"
 fi
 install -m 600 run.py "$state/run.py"
-install -m 644 arcadia.service "$units/arcadia.service"
+install -m 644 "$unit" "$units/$unit"
 systemctl --user daemon-reload
-systemctl --user enable arcadia.service
-systemctl --user restart arcadia.service
-echo 'Arcadia launcher started. Follow deployments with journalctl --user -u arcadia -f'
+systemctl --user enable "$unit"
+systemctl --user restart "$unit"
+echo 'arcadia-telegram-bot started. Follow deployments with journalctl --user -u arcadia-telegram-bot -f'
