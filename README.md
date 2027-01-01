@@ -1,8 +1,29 @@
 # Arcadia Telegram Bot
 
-## Functions
+## What it does
 
-- Replaces `x.com` links in new channel posts with `fixupx.com` when the link is a valid URL entity, removing query parameters (including tracking parameters) while preserving fragments.
+The bot replaces `x.com` links with `fixupx.com` in new channel posts and in
+messages you send or edit in private chats connected through **Chat Automation**.
+It edits visible URLs and links behind text in both messages and media captions.
+
+For example, `https://x.com/user/status/123?s=20#details` becomes
+`https://fixupx.com/user/status/123#details`. The bot removes all query
+parameters and keeps the fragment.
+
+## Private chats
+
+In Telegram, open **Settings → Chat Automation**, choose this bot, include the
+chats you want, and allow replies. An existing connection works after a restart
+without reconnecting or adding an account ID to the environment.
+
+The bot only edits your outgoing messages. It ignores messages from contacts
+and direct messages to the bot. If Telegram rejects an edit, the original
+message stays in place and the bot sends no reply.
+
+[Telegram's reply permission](https://core.telegram.org/bots/api#businessbotrights)
+requires an incoming message in that chat within the last 24 hours.
+[Telegram also limits edits](https://core.telegram.org/bots/api#editmessagetext)
+to 48 hours after sending for messages you wrote without an inline keyboard.
 
 ## Setup (uv)
 

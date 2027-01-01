@@ -1,7 +1,18 @@
+import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 from telegram import MessageEntity
+
+_X_HOST = re.compile(r"^((?:https?:)?//)?(?:www\.)?x\.com(?=[/?#]|$)", re.IGNORECASE)
+
+
+def _rewrite_x_url(url: str) -> str:
+    # Match only the host, including in bare URLs. Edits can come back as updates.
+    rewritten, count = _X_HOST.subn(r"\1fixupx.com", url)
+    if not count:
+        return url
+    return urlsplit(rewritten)._replace(query="").geturl()
 
 
 def _utf16_length(text: str) -> int:
@@ -54,43 +65,30 @@ def replace_x_links_in_text(
         new_offset = entity.offset + shift
         new_entity = entity
 
-        if entity.type == "text_link" and entity.url and "x.com" in entity.url:
-            new_url = (
-                urlsplit(entity.url.replace("x.com", "fixupx.com"))
-                ._replace(query="")
-                .geturl()
-            )
+        if entity.type == "text_link" and entity.url:
+            new_url = _rewrite_x_url(entity.url)
             if new_url != entity.url:
                 new_entity = _clone_entity(entity, offset=new_offset, url=new_url)
                 changed = True
 
-        if entity.type == "url":
+        elif entity.type == "url":
             start_utf16 = new_offset
             end_utf16 = new_offset + entity.length
             start_index = _utf16_index_to_py_index(text, start_utf16)
             end_index = _utf16_index_to_py_index(text, end_utf16)
             segment = text[start_index:end_index]
-            if "x.com" in segment:
-                replaced = (
-                    urlsplit(segment.replace("x.com", "fixupx.com"))
-                    ._replace(query="")
-                    .geturl()
+            replaced = _rewrite_x_url(segment)
+            if replaced != segment:
+                text = text[:start_index] + replaced + text[end_index:]
+                length_shift = _utf16_length(replaced) - _utf16_length(segment)
+                new_entity = _clone_entity(
+                    entity,
+                    offset=new_offset,
+                    length=entity.length + length_shift,
                 )
-                if replaced != segment:
-                    text = text[:start_index] + replaced + text[end_index:]
-                    length_shift = _utf16_length(replaced) - _utf16_length(segment)
-                    new_entity = _clone_entity(
-                        entity,
-                        offset=new_offset,
-                        length=entity.length + length_shift,
-                    )
-                    changed = True
-                    shift += length_shift
-                elif new_offset != entity.offset:
-                    new_entity = _clone_entity(entity, offset=new_offset)
-            elif new_offset != entity.offset:
-                new_entity = _clone_entity(entity, offset=new_offset)
-        elif new_entity is entity and new_offset != entity.offset:
+                changed = True
+                shift += length_shift
+        if new_entity is entity and new_offset != entity.offset:
             new_entity = _clone_entity(entity, offset=new_offset)
 
         updated_entities_by_index[index] = new_entity
