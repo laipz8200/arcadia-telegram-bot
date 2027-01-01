@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="216" viewBox="0 0 560 216" role="img" aria-labelledby="title desc">
+  <title id="title">A group reply from Arcadia</title>
+  <desc id="desc">You send x.com/telegram?s=20. Arcadia replies with fixupx.com/telegram.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 23px }
+    .name { font-size: 19px; font-weight: 600 }
+    .sky { stop-color: #acdafa }
+    .horizon { stop-color: #fff0d7 }
+    .sun { fill: #fffbe9 }
+    .birds { stroke: #355b80 }
+    .far { fill: #93bed9 }
+    .near { fill: #4b88ad }
+    .shore { fill: #265c85 }
+    .water { fill: #78bbd8 }
+    .bubble { fill: #fff }
+    .ink { fill: #172d48 }
+    .accent { fill: #075eb5 }
+    @media (prefers-color-scheme: dark) {
+      .sky { stop-color: #112145 }
+      .horizon { stop-color: #a0809b }
+      .sun { fill: #ffedcf }
+      .birds { stroke: #a4b5db }
+      .far { fill: #4c5885 }
+      .near { fill: #283e68 }
+      .shore { fill: #152946 }
+      .water { fill: #365480 }
+      .bubble { fill: #172235 }
+      .ink { fill: #eff6ff }
+      .accent { fill: #8bceff }
+    }
+  </style>
+  <defs>
+    <clipPath id="frame"><rect width="560" height="216" rx="24"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop class="sky"/>
+      <stop class="horizon" offset="1"/>
+    </linearGradient>
+    <path id="bubble" d="M0 21Q0 0 21 0H239Q260 0 260 21V57Q260 78 239 78H20Q13 78 9 75Q3 79 -8 78Q0 72 0 59Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="560" height="145" fill="url(#sky)"/>
+    <circle class="sun" cx="132" cy="85" r="34"/>
+    <path class="far" d="M0 98L50 73 83 94 130 112 188 72 205 80 237 61 327 119 428 78 560 114V159H0Z"/>
+    <path class="near" d="M0 67L47 98 63 94 139 129 185 138 251 103 279 109 343 141 404 121 432 125 494 98 560 82V164H0Z"/>
+    <path class="shore" d="M0 99Q82 117 131 147H383Q409 134 450 132T560 100V162H0Z"/>
+    <path class="water" d="M0 151H560V216H0Z"/>
+    <path class="shore" opacity=".38" d="M0 151H104L49 157 90 159 0 171ZM560 151H401L470 155 449 158 550 162 498 165 560 171Z"/>
+    <path stroke="#fff" stroke-linecap="round" opacity=".5" d="M361 168h63m-25 9h64m-15 13h72m-161 7h50m-76 6h40"/>
+    <path class="birds" d="M65 43q5 0 8 4 2-6 9-7m-46 16q4 0 6 3 2-4 6-5m47-25q4 0 6 3 2-4 6-5" fill="none" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(274 22)" fill="#fff">
+    <use href="#bubble" transform="translate(260 0) scale(-1 1)" fill="#075eb5"/>
+    <text class="name" x="20" y="28">You</text>
+    <text x="20" y="57">x.com/telegram?s=20</text>
+  </g>
+  <g transform="translate(82 116)">
+    <circle cx="-36" cy="54" r="24" fill="#075eb5"/>
+    <path fill="#fff" d="M-52 65L-36 37 -20 65 -36 53Z"/>
+    <use class="bubble" href="#bubble"/>
+    <text class="name accent" x="20" y="28">Arcadia</text>
+    <text class="ink" x="20" y="57">fixupx.com/telegram</text>
+  </g>
+</svg>

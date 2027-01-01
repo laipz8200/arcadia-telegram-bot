@@ -1,74 +1,75 @@
+<div align="center">
+
 # Arcadia Telegram Bot
 
-## What it does
+Turn `x.com` links into `fixupx.com` links without tracking parameters.
 
-The bot converts `x.com` links to `fixupx.com`. It recognizes visible URLs and
-links behind text in messages and media captions.
+<p><img src="docs/group-reply.svg" width="560" alt="In a group, you share x.com/telegram?s=20. Arcadia replies with fixupx.com/telegram and leaves your message intact."></p>
 
-- In groups and supergroups, it replies with the corrected links and leaves
-  the original message unchanged.
-- In channels, it edits new posts directly.
-- In private chats connected through **Chat Automation**, it updates your
-  outgoing messages when you send or edit them.
+[![Follow @ningxueye on Telegram](docs/telegram-badge.svg)](https://t.me/ningxueye)
 
-The bot leaves links without a path unchanged, including `x.com`,
-`https://x.com/`, and `https://x.com/?s=20`.
+</div>
 
-When a link has a path, the bot removes all query parameters and keeps the
-fragment. For example, `https://x.com/user/status/123?s=20#details` becomes
-`https://fixupx.com/user/status/123#details`.
+| Chat | What Arcadia does |
+| --- | --- |
+| [Groups and supergroups](#groups-and-supergroups) | Replies with clean links and leaves the original intact. |
+| [Channels](#channels) | Edits new posts in place. |
+| [Private chats](#private-chats) | Edits your outgoing messages in connected chats. |
 
-## Groups and supergroups
+Arcadia handles visible URLs and links behind text in messages and media captions. It removes the entire query string and keeps fragments like `#details`. Links without a path, such as `x.com` and `https://x.com/?s=20`, stay unchanged.
 
-Add the bot to the group and allow it to send messages. To let it read ordinary
-group messages, make it a group administrator or use `/setprivacy` in
-[@BotFather](https://t.me/BotFather) to disable
-[Group Privacy Mode](https://core.telegram.org/bots/features#privacy-mode).
-If you change the privacy setting, remove and re-add the bot for it to take effect.
+## Quick start
 
-The bot replies to each new message that contains eligible X links, listing each
-distinct corrected link once in the order it appears. Replies stay in the same
-forum topic. Editing a message does not trigger another reply.
+You'll need [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.13 or later.
 
-## Private chats
-
-In Telegram, open **Settings → Chat Automation**, choose this bot, include the
-chats you want, and allow replies. An existing connection works after a restart
-without reconnecting or adding an account ID to the environment.
-
-The bot only edits your outgoing messages. It ignores messages from contacts
-and direct messages to the bot. If Telegram rejects an edit, the original
-message stays in place and the bot sends no reply.
-
-[Telegram's reply permission](https://core.telegram.org/bots/api#businessbotrights)
-requires an incoming message in that chat within the last 24 hours.
-[Telegram also limits edits](https://core.telegram.org/bots/api#editmessagetext)
-to 48 hours after sending for messages you wrote without an inline keyboard.
-
-## Setup (uv)
-
-- Create and sync the environment:
+1. Send `/newbot` to [@BotFather](https://t.me/BotFather) to create a bot.
+2. Set the `TELEGRAM_BOT_TOKEN` environment variable to the token you receive. Keep it private.
+3. Start Arcadia from the repository root and leave it running.
 
 ```bash
 uv sync
-```
-
-- Install dev dependencies:
-
-```bash
-uv sync --group dev
-```
-
-## Run the bot
-
-```bash
 uv run python main.py
 ```
 
-Ensure `TELEGRAM_BOT_TOKEN` is set in your environment.
+## Connect a chat
 
-## Tests
+### Groups and supergroups
+
+To let the bot read ordinary group messages, send `/setprivacy` to [@BotFather](https://t.me/BotFather), choose your bot, and select **Disable**. You can skip this step if the bot is a group administrator.
+
+Add the bot to the group and allow it to send messages. If you changed the privacy setting after adding the bot, [remove it and add it back](#troubleshooting).
+
+Arcadia lists each distinct link once, in the order it appears. Replies stay in the same forum topic. Editing an existing group message doesn't trigger a reply.
+
+### Channels
+
+Add the bot as a channel administrator with [Edit Messages](https://core.telegram.org/bots/api#chatadministratorrights) permission. Arcadia edits new posts and their captions directly.
+
+### Private chats
+
+Open **Settings → Chat Automation** in Telegram. Choose your bot, select the chats to include, and allow replies. Arcadia reconnects after a restart without needing your account ID.
+
+Arcadia updates messages you send or edit. It ignores incoming messages and direct messages to the bot. If Telegram rejects an edit, Arcadia leaves the original intact and sends no reply.
+
+Telegram requires an [incoming message in the last 24 hours](https://core.telegram.org/bots/api#businessbotrights). For messages you send without an inline keyboard, Telegram also limits [edits to the first 48 hours](https://core.telegram.org/bots/api#editmessagetext).
+
+## Troubleshooting
+
+### The bot only replies when addressed directly in a group
+
+Try `/test@YourBot https://x.com/telegram` with your bot's username in place of `YourBot`. If that works but the link alone gets no reply, the group may still be using the previous [privacy setting](https://core.telegram.org/bots/features#privacy-mode).
+
+1. Send `/setprivacy` to [@BotFather](https://t.me/BotFather). Select your bot and confirm **Group Privacy Mode** is disabled.
+2. **Remove the bot from the affected group and add it back.** Telegram applies the new setting when the bot rejoins. Check that it can send messages.
+3. From your personal account, send `https://x.com/telegram` as a **new message** without a command or mention. The bot should reply with `https://fixupx.com/telegram`.
+
+You can keep the bot as a regular group member. No server restart is needed.
+
+## Development
 
 ```bash
-uv run --group dev pytest
+uv sync --group dev
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
 ```
