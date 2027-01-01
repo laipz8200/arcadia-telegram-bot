@@ -11,7 +11,7 @@ from telegram.ext import (
     filters,
 )
 
-from replace_links import replace_x_links_in_text
+from replace_links import iter_x_link_replies, replace_x_links_in_text
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,23 @@ async def _can_edit_private_message(
         connection = await context.bot.get_business_connection(connection_id)
         owners[connection_id] = _editable_owner(connection)
     return message.from_user.id == owners[connection_id]
+
+
+async def handle_group_message(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    message = update.message
+    if message is None:
+        return
+    # Anonymous group admins can appear as a bot acting on behalf of the chat.
+    if message.from_user and message.from_user.is_bot and not message.sender_chat:
+        return
+
+    try:
+        for reply in iter_x_link_replies(message):
+            await message.reply_text(reply, do_quote=True)
+    except (BadRequest, Forbidden) as error:
+        logger.warning("Telegram rejected a group reply: %s", error)
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -87,6 +104,12 @@ def register_handlers(application: Application) -> None:
     application.add_handler(BusinessConnectionHandler(handle_business_connection))
     application.add_handler(
         MessageHandler(
+            filters.UpdateType.MESSAGE & filters.ChatType.GROUPS,
+            handle_group_message,
+        )
+    )
+    application.add_handler(
+        MessageHandler(
             filters.UpdateType.CHANNEL_POST | filters.UpdateType.BUSINESS_MESSAGES,
             handle_message,
         )
@@ -99,6 +122,7 @@ def run_bot() -> None:
     logger.info("Starting bot polling")
     application.run_polling(
         allowed_updates=[
+            Update.MESSAGE,
             Update.CHANNEL_POST,
             Update.BUSINESS_CONNECTION,
             Update.BUSINESS_MESSAGE,
