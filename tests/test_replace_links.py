@@ -69,9 +69,12 @@ def test_rewrite_removes_tracking_query(entity_type: str, fragment: str) -> None
     )
 
 
-def test_removing_tracking_query_shifts_following_entities() -> None:
+@pytest.mark.parametrize(
+    "other_url",
+    ["https://example.org/?keep=true", "https://fixupx.com/test?keep=true", "x.com"],
+)
+def test_removing_tracking_query_shifts_following_entities(other_url: str) -> None:
     url = "https://x.com/test?a=tracker&s=20"
-    other_url = "https://example.org/?keep=true"
     text = f"😀 {url} {other_url}"
     entities = [
         MessageEntity(type="url", offset=3, length=len(url)),
@@ -94,13 +97,21 @@ def test_removing_tracking_query_shifts_following_entities() -> None:
 @pytest.mark.parametrize(
     "url",
     [
+        "x.com",
+        "x.com/",
+        "https://x.com",
+        "https://x.com/",
+        "https://x.com///",
+        "x.com?next=/test",
+        "https://x.com/#/details",
+        "https://www.x.com/?s=20",
         "https://fixupx.com/user/status/123",
         "https://examplex.com/?keep=1",
         "https://x.com.example.org/?keep=1",
         "https://example.org/x.com?next=https://x.com",
     ],
 )
-def test_only_rewrite_x_hosts(entity_type: str, url: str) -> None:
+def test_only_rewrite_x_links_with_a_path(entity_type: str, url: str) -> None:
     text = url if entity_type == "url" else "Link"
     entity = MessageEntity(
         type=entity_type,
@@ -113,7 +124,9 @@ def test_only_rewrite_x_hosts(entity_type: str, url: str) -> None:
 
     assert not changed
     assert updated_text == text
+    assert updated_entities is not None
     assert updated_entities[0].url == entity.url
+    assert updated_entities[0].length == len(text)
 
 
 def test_bare_url_rewrites_only_the_host() -> None:
