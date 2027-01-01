@@ -1,6 +1,7 @@
 import asyncio
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from telegram import Bot, BusinessConnection, Update
 from telegram.error import BadRequest, Forbidden
@@ -20,6 +21,8 @@ CONNECTION = {
 }
 URL = "https://x.com/user/status/123?s=20#details"
 CLEAN_URL = "https://fixupx.com/user/status/123#details"
+SHORT = "https://b23.tv/AbC123x"
+VIDEO = "https://www.bilibili.com/video/BV1GJ411x7h7"
 MESSAGE = {
     "message_id": 42,
     "date": 2,
@@ -45,10 +48,17 @@ def bot() -> MagicMock:
     return bot
 
 
-def dispatch(bot: MagicMock, *updates: dict) -> None:
+def dispatch(bot: MagicMock, *updates: dict, http: AsyncMock | None = None) -> None:
+    def unexpected_request(request: httpx.Request) -> None:
+        pytest.fail(f"Unexpected HTTP request to {request.url}")
+
     async def process() -> None:
-        async with Application.builder().bot(bot).build() as application:
-            register_handlers(application)
+        handler = http or unexpected_request
+        async with (
+            Application.builder().bot(bot).build() as application,
+            httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client,
+        ):
+            register_handlers(application, client)
             for index, data in enumerate(updates):
                 update = Update.de_json({"update_id": index, **data}, bot)
                 await application.process_update(update)
@@ -285,4 +295,162 @@ def test_channel_posts_still_work_and_ordinary_dms_are_ignored(bot: MagicMock) -
     assert edit["chat_id"] == -1
     assert edit["business_connection_id"] is None
     assert edit["text"] == CLEAN_URL
+    bot.send_message.assert_not_awaited()
+
+
+def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
+    bot: MagicMock,
+) -> None:
+    second_started = asyncio.Event()
+    other = "https://www.bilibili.com/video/av123"
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == SHORT:
+            await asyncio.wait_for(second_started.wait(), timeout=1)
+            return httpx.Response(302, headers={"Location": f"{VIDEO}/?p=2&share=xyz"})
+        second_started.set()
+        return httpx.Response(302, headers={"Location": other})
+
+    http = AsyncMock(side_effect=respond)
+    links = [SHORT, URL, "b23.tv/Another", f"{VIDEO}?share=xyz&p=2", f"{SHORT}?p=4"]
+    message = {
+        **GROUP_MESSAGE,
+        "text": "a b c d e",
+        "entities": [
+            {"type": "text_link", "offset": 2 * i, "length": 1, "url": url}
+            for i, url in enumerate(links)
+        ],
+    }
+    dispatch(bot, {"message": message}, http=http)
+
+    assert http.await_count == 2
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.kwargs["text"] == (
+        f"{VIDEO}?p=2\n{CLEAN_URL}\n{other}\n{VIDEO}?p=4"
+    )
+    bot.edit_message_text.assert_not_awaited()
+
+
+def test_channel_expands_visible_link_and_preserves_formatting(bot: MagicMock) -> None:
+    http = AsyncMock(return_value=httpx.Response(302, headers={"Location": VIDEO}))
+    post = {
+        "message_id": 1,
+        "date": 2,
+        "chat": {"id": -1, "type": "channel"},
+        "text": f"😀 {SHORT} {URL} end",
+        "entities": [
+            {"type": "bold", "offset": 3, "length": len(SHORT) + 1 + len(URL)},
+            {"type": "url", "offset": 3, "length": len(SHORT)},
+            {"type": "url", "offset": 4 + len(SHORT), "length": len(URL)},
+            {"type": "italic", "offset": 5 + len(SHORT) + len(URL), "length": 3},
+        ],
+    }
+    dispatch(bot, {"channel_post": post}, http=http)
+
+    bot.edit_message_text.assert_awaited_once()
+    edit = bot.edit_message_text.await_args.kwargs
+    assert edit["text"] == f"😀 {VIDEO} {CLEAN_URL} end"
+    assert [(e.type, e.offset, e.length) for e in edit["entities"]] == [
+        ("bold", 3, len(VIDEO) + 1 + len(CLEAN_URL)),
+        ("url", 3, len(VIDEO)),
+        ("url", 4 + len(VIDEO), len(CLEAN_URL)),
+        ("italic", 5 + len(VIDEO) + len(CLEAN_URL), 3),
+    ]
+
+
+def test_private_caption_edit_preserves_label_and_skips_clean_update(
+    bot: MagicMock,
+) -> None:
+    clean = f"{VIDEO}?p=3"
+    http = AsyncMock(
+        return_value=httpx.Response(302, headers={"Location": clean + "&t=12"})
+    )
+
+    def caption(url: str) -> dict:
+        return {
+            **MESSAGE,
+            "caption": "Watch",
+            "caption_entities": [
+                {"type": "text_link", "offset": 0, "length": 5, "url": url}
+            ],
+        }
+
+    dispatch(
+        bot,
+        {"edited_business_message": caption(SHORT)},
+        {"edited_business_message": caption(clean)},
+        http=http,
+    )
+
+    http.assert_awaited_once()
+    bot.edit_message_caption.assert_awaited_once()
+    edit = bot.edit_message_caption.await_args.kwargs
+    assert edit["caption"] == "Watch"
+    assert edit["caption_entities"][0].url == clean
+
+
+def test_ignored_messages_never_resolve_short_links(bot: MagicMock) -> None:
+    http = AsyncMock()
+    short_link = {
+        "text": SHORT,
+        "entities": [{"type": "url", "offset": 0, "length": len(SHORT)}],
+    }
+    dispatch(
+        bot,
+        {"business_message": {**MESSAGE, **short_link, "from": CONTACT}},
+        {"business_connection": {**CONNECTION, "is_enabled": False}},
+        {"edited_business_message": {**MESSAGE, **short_link}},
+        {"edited_message": {**GROUP_MESSAGE, **short_link}},
+        {
+            "message": {
+                **GROUP_MESSAGE,
+                **short_link,
+                "from": {**CONTACT, "is_bot": True},
+            }
+        },
+        http=http,
+    )
+
+    http.assert_not_awaited()
+    bot.edit_message_text.assert_not_awaited()
+    bot.send_message.assert_not_awaited()
+
+
+def test_unresolved_short_links_stay_untouched_alongside_x_links(
+    bot: MagicMock,
+) -> None:
+    http = AsyncMock(side_effect=httpx.ReadTimeout("timeout"))
+    message = {
+        **MESSAGE,
+        "text": f"{SHORT} {URL}",
+        "entities": [
+            {"type": "url", "offset": 0, "length": len(SHORT)},
+            {"type": "url", "offset": len(SHORT) + 1, "length": len(URL)},
+        ],
+    }
+    dispatch(bot, {"business_message": message}, http=http)
+
+    assert bot.edit_message_text.await_args.kwargs["text"] == f"{SHORT} {CLEAN_URL}"
+
+
+def test_group_skips_non_video_redirects_and_already_clean_links(
+    bot: MagicMock,
+) -> None:
+    http = AsyncMock(
+        return_value=httpx.Response(
+            302, headers={"Location": "https://live.bilibili.com/123"}
+        )
+    )
+    clean = f"{VIDEO}?p=2"
+    message = {
+        **GROUP_MESSAGE,
+        "caption": f"{clean} {SHORT}",
+        "caption_entities": [
+            {"type": "url", "offset": 0, "length": len(clean)},
+            {"type": "url", "offset": len(clean) + 1, "length": len(SHORT)},
+        ],
+    }
+    dispatch(bot, {"message": message}, http=http)
+
+    http.assert_awaited_once()
     bot.send_message.assert_not_awaited()

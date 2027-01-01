@@ -1,15 +1,35 @@
-import pytest
-from telegram import MessageEntity
+import asyncio
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
-from replace_links import replace_x_links_in_text
+import pytest
+from telegram import Chat, Message, MessageEntity
+
+from bilibili import BilibiliResolver
+from replace_links import corrected_links, message_links, replace_links_in_text
+
+
+def rewrite(text: str, entities: list[MessageEntity] | None):
+    message = Message(
+        message_id=1,
+        date=datetime.now(UTC),
+        chat=Chat(1, Chat.CHANNEL),
+        text=text,
+        entities=entities,
+    )
+    resolver = AsyncMock(spec=BilibiliResolver)
+    resolver.resolve.return_value = {}
+    corrections = asyncio.run(corrected_links(message_links(message), resolver))
+    updated, adjusted = replace_links_in_text(text, message.entities, corrections)
+    return updated, adjusted, bool(corrections)
 
 
 def test_plain_text_unchanged_without_entities() -> None:
     text = "x.com is down"
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, None)
+    updated_text, updated_entities, changed = rewrite(text, None)
 
     assert updated_text == text
-    assert updated_entities is None
+    assert updated_entities == []
     assert changed is False
 
 
@@ -17,7 +37,7 @@ def test_url_entity_replaces_x_domain_and_preserves_entities() -> None:
     text = "Check https://x.com/test"
     entity = MessageEntity(type="url", offset=6, length=18)
 
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, [entity])
+    updated_text, updated_entities, changed = rewrite(text, [entity])
 
     assert updated_text == "Check https://fixupx.com/test"
     assert changed is True
@@ -33,7 +53,7 @@ def test_text_link_entity_updates_url_only() -> None:
         type="text_link", offset=0, length=5, url="https://x.com/abc"
     )
 
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, [entity])
+    updated_text, updated_entities, changed = rewrite(text, [entity])
 
     assert updated_text == text
     assert changed is True
@@ -57,7 +77,7 @@ def test_rewrite_removes_tracking_query(entity_type: str, fragment: str) -> None
         url=url if entity_type == "text_link" else None,
     )
 
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, [entity])
+    updated_text, updated_entities, changed = rewrite(text, [entity])
 
     assert changed is True
     assert updated_text == (expected_url if entity_type == "url" else text)
@@ -81,7 +101,7 @@ def test_removing_tracking_query_shifts_following_entities(other_url: str) -> No
         MessageEntity(type="url", offset=4 + len(url), length=len(other_url)),
     ]
 
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, entities)
+    updated_text, updated_entities, changed = rewrite(text, entities)
 
     expected_url = "https://fixupx.com/test"
     assert updated_text == f"😀 {expected_url} {other_url}"
@@ -120,7 +140,7 @@ def test_only_rewrite_x_links_with_a_path(entity_type: str, url: str) -> None:
         url=url if entity_type == "text_link" else None,
     )
 
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, [entity])
+    updated_text, updated_entities, changed = rewrite(text, [entity])
 
     assert not changed
     assert updated_text == text
@@ -133,7 +153,27 @@ def test_bare_url_rewrites_only_the_host() -> None:
     text = "x.com/user/x.com?s=20#x.com"
     entity = MessageEntity(type="url", offset=0, length=len(text))
 
-    updated_text, _, changed = replace_x_links_in_text(text, [entity])
+    updated_text, _, changed = rewrite(text, [entity])
 
     assert changed
     assert updated_text == "fixupx.com/user/x.com#x.com"
+
+
+def test_shrinking_a_url_removes_formatting_on_discarded_tracking_parameters() -> None:
+    clean = "https://www.bilibili.com/video/av123"
+    tracking = "?share_source=copy"
+    text = f"{clean}{tracking} end"
+    link = MessageEntity("url", offset=0, length=len(clean + tracking))
+    entities = [
+        link,
+        MessageEntity("bold", offset=len(clean), length=len(tracking)),
+        MessageEntity("italic", offset=link.length + 1, length=3),
+    ]
+
+    updated, adjusted = replace_links_in_text(text, entities, {link: clean})
+
+    assert updated == f"{clean} end"
+    assert [(e.type, e.offset, e.length) for e in adjusted] == [
+        ("url", 0, len(clean)),
+        ("italic", len(clean) + 1, 3),
+    ]

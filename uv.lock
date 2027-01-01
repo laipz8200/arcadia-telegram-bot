@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
@@ -19,6 +19,7 @@ name = "arcadia-telegram-bot"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "python-telegram-bot" },
 ]
 
@@ -29,7 +30,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "python-telegram-bot", specifier = ">=22.1" }]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27,<0.29" },
+    { name = "python-telegram-bot", specifier = ">=22.1" },
+]
 
 [package.metadata.requires-dev]
 dev = [
