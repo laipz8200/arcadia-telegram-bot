@@ -6,7 +6,7 @@ Type=exec
 WorkingDirectory=%h/arcadia-telegram-bot
 EnvironmentFile=%h/.config/arcadia-telegram-bot/bot.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -u %h/.local/share/arcadia-telegram-bot/run.py
+ExecStart=%h/.local/share/arcadia-telegram-bot/launcher/bin/python -u %h/.local/share/arcadia-telegram-bot/run.py
 Restart=always
 RestartSec=15s
 KillMode=mixed

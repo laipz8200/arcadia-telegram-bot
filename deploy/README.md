@@ -6,29 +6,37 @@ GitHub needs no access to the server.
 
 ## One-time setup
 
-Use a regular account with systemd, Git, tar, Python 3.11+ and
-[uv](https://docs.astral.sh/uv/getting-started/installation/). The SSH installer
-clones the public repository over HTTPS if `~/arcadia-telegram-bot` is missing
-on the server. It reuses an existing checkout and leaves its `origin` unchanged.
-Anyone who can change that remote's `main` branch can run code as this account,
-so restrict write access to the branch.
-
-Stop any manually started copy of the bot before the first install. If you're
-already on the server, run `bash deploy/install.sh` from `~/arcadia-telegram-bot`.
-To install over SSH instead, run the following from your local checkout,
-replacing `my-server` with your SSH alias.
+Use a Linux server running systemd with SSH, file transfer over SCP and
+outbound HTTPS access. Stop any manually started copy of the bot first.
+From your local checkout, replace `my-server` with an SSH alias or `user@host`.
 
 ```bash
 bash deploy/install.sh my-server
 ```
 
-Enter the bot token at the hidden prompt. The installer saves it on the
-server in `~/.config/arcadia-telegram-bot/bot.env` with mode `0600`.
+Enter the bot token at the hidden prompt. After setup you can disconnect.
+If you already have a checkout on the server, you can run
+`sh deploy/install.sh` there instead.
 
-You can now disconnect. The installer enables [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
-so the service runs after logout and starts at boot. If your server requires
-administrator permission for this, run `sudo loginctl enable-linger "$USER"`
-on the server and rerun the installer.
+### What the installer sets up
+
+- **System packages.** The installer uses APT, DNF, YUM, Zypper or pacman to
+  install missing tools such as Git, tar, curl and CA certificates. A regular
+  account may need `sudo` or `doas` for packages and [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html),
+  which lets the service start at boot and stay up after logout.
+- **Service account.** A regular SSH account runs its own user service. When
+  you connect as root, the installer creates or reuses the unprivileged
+  `arcadia-telegram-bot` account with home `/var/lib/arcadia-telegram-bot`.
+- **Python.** The installer reuses uv or installs a pinned [uv release](https://github.com/astral-sh/uv/releases/tag/0.14.0)
+  in the service account's `~/.local/bin`. uv provides Python 3.13 for the
+  launcher and bot without replacing the system Python.
+- **Repository and token.** The installer clones the public repository into
+  `~/arcadia-telegram-bot` if missing. It preserves an existing checkout and
+  its `origin`. Restrict write access to that remote's `main` branch because
+  its code runs as the service account. The token stays in
+  `~/.config/arcadia-telegram-bot/bot.env` with mode `0600`.
+
+All `~` paths refer to the service account's home.
 
 ## After setup
 
@@ -44,7 +52,8 @@ again, when available. The launcher skips that failed commit until restart.
 After a successful switch it removes the old release. Revert a change on
 `main` to roll it back later.
 
-Run these commands on the server as needed.
+Run these commands as the service account. For a root installation, first
+open a shell on the server with `runuser -u arcadia-telegram-bot -- env XDG_RUNTIME_DIR=/run/user/$(id -u arcadia-telegram-bot) sh`.
 
 | Task | Command |
 | --- | --- |
