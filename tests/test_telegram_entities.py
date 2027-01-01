@@ -1,12 +1,11 @@
 import asyncio
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
 
 import pytest
 from telegram import Chat, Message, MessageEntity
 
-from bilibili import BilibiliResolver
-from replace_links import corrected_links, message_links, replace_links_in_text
+from adapters.telegram import extract_links, replace_links_in_text
+from adapters.x import XResolver
 
 
 def rewrite(text: str, entities: list[MessageEntity] | None):
@@ -17,11 +16,10 @@ def rewrite(text: str, entities: list[MessageEntity] | None):
         text=text,
         entities=entities,
     )
-    resolver = AsyncMock(spec=BilibiliResolver)
-    resolver.resolve.return_value = {}
-    corrections = asyncio.run(corrected_links(message_links(message), resolver))
-    updated, adjusted = replace_links_in_text(text, message.entities, corrections)
-    return updated, adjusted, bool(corrections)
+    links = extract_links(message)
+    targets = asyncio.run(XResolver().resolve(links.values()))
+    updated, adjusted = replace_links_in_text(text, message.entities, links, targets)
+    return updated, adjusted, bool(targets)
 
 
 def test_plain_text_unchanged_without_entities() -> None:
@@ -170,7 +168,10 @@ def test_shrinking_a_url_removes_formatting_on_discarded_tracking_parameters() -
         MessageEntity("italic", offset=link.length + 1, length=3),
     ]
 
-    updated, adjusted = replace_links_in_text(text, entities, {link: clean})
+    original = clean + tracking
+    updated, adjusted = replace_links_in_text(
+        text, entities, {link: original}, {original: clean}
+    )
 
     assert updated == f"{clean} end"
     assert [(e.type, e.offset, e.length) for e in adjusted] == [
