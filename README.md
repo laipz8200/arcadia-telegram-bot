@@ -27,7 +27,7 @@ Arcadia reads AV and BV IDs locally. For other short codes it sends a `HEAD` req
 
 Send `/newbot` to [@BotFather](https://t.me/BotFather) to create a bot. Keep the token private and **choose one setup per token**.
 
-Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) on the machine that will run the bot. uv can [download Python 3.13](https://docs.astral.sh/uv/guides/install-python/) for the bot automatically. If you don't already have a checkout, clone the repository there.
+Clone the repository on your computer.
 
 ```bash
 git clone https://github.com/laipz8200/arcadia-telegram-bot.git ~/arcadia-telegram-bot
@@ -36,18 +36,19 @@ cd ~/arcadia-telegram-bot
 
 ### Linux server with automatic updates
 
-Both installation methods use the server's clone at `~/arcadia-telegram-bot`. The server needs systemd, tar and Python 3.11+ for the launcher. Stop any manually started copy of the bot before installing.
+For a fresh Linux server running systemd, use an SSH account with permission to install packages. Stop any manually started copy of the bot first.
 
-| Where to run the installer | Command |
-| --- | --- |
-| On the server, from `~/arcadia-telegram-bot` | `bash deploy/install.sh` |
-| On your computer, from a local checkout | `bash deploy/install.sh my-server` (replace `my-server` with your SSH alias) |
+Run this on your computer, replacing `my-server` with your SSH alias or `user@host`.
 
-Enter your token at the hidden prompt. After installation, you can disconnect. The `arcadia-telegram-bot` user service starts at boot and checks `main` for updates about once a minute. See the [deployment guide](deploy/README.md) for logs and service commands.
+```bash
+bash deploy/install.sh my-server
+```
+
+The installer sets up missing tools, Python and the server checkout. Enter your token at the hidden prompt. The `arcadia-telegram-bot` service starts at boot and checks `main` about once a minute. See the [deployment guide](deploy/README.md) for supported systems, direct installation and logs.
 
 ### Run locally
 
-Set the `TELEGRAM_BOT_TOKEN` environment variable in your shell, then run the bot from the repository root.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and set `TELEGRAM_BOT_TOKEN` in your shell. Run the bot from the repository root. uv can [download Python 3.13](https://docs.astral.sh/uv/guides/install-python/) automatically.
 
 ```bash
 uv run --locked --no-dev python -m main
