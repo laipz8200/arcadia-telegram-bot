@@ -1,8 +1,9 @@
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from urllib.parse import urlsplit
 
-from telegram import MessageEntity
+from telegram import Message, MessageEntity
+from telegram.constants import MessageLimit
 
 # Require a nonempty path segment before any query or fragment.
 _X_HOST = re.compile(r"^((?:https?:)?//)?(?:www\.)?x\.com(?=/+[^/?#\s])", re.IGNORECASE)
@@ -14,6 +15,36 @@ def _rewrite_x_url(url: str) -> str:
     if not count:
         return url
     return urlsplit(rewritten)._replace(query="").geturl()
+
+
+def iter_x_link_replies(message: Message) -> Iterator[str]:
+    """Group unique corrected URLs in reading order without splitting a link."""
+    types = [MessageEntity.URL, MessageEntity.TEXT_LINK]
+    entities = (
+        message.parse_entities(types)
+        if message.text
+        else message.parse_caption_entities(types)
+    )
+    seen: set[str] = set()
+    reply = ""
+    for entity in sorted(entities, key=lambda item: item.offset):
+        url = entity.url if entity.type == MessageEntity.TEXT_LINK else entities[entity]
+        if not url:
+            continue
+        corrected = _rewrite_x_url(url)
+        if corrected == url or corrected in seen:
+            continue
+        seen.add(corrected)
+
+        if len(corrected) > MessageLimit.MAX_TEXT_LENGTH:
+            continue
+        if reply and len(reply) + 1 + len(corrected) > MessageLimit.MAX_TEXT_LENGTH:
+            yield reply
+            reply = ""
+        reply = f"{reply}\n{corrected}" if reply else corrected
+
+    if reply:
+        yield reply
 
 
 def _utf16_length(text: str) -> int:
