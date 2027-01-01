@@ -2,7 +2,7 @@
 
 # Arcadia Telegram Bot
 
-Turn `x.com` links into `fixupx.com` links without tracking parameters.
+Clean X and Bilibili links and expand `b23.tv` video links.
 
 <p><img src="docs/group-reply.svg" width="560" alt="In a group, you share x.com/telegram?s=20. Arcadia replies with fixupx.com/telegram and leaves your message intact."></p>
 
@@ -16,7 +16,12 @@ Turn `x.com` links into `fixupx.com` links without tracking parameters.
 | [Channels](#channels) | Edits new posts in place. |
 | [Private chats](#private-chats) | Edits your outgoing messages in connected chats. |
 
-Arcadia handles visible URLs and links behind text in messages and media captions. It removes the entire query string and keeps fragments like `#details`. Links without a path, such as `x.com` and `https://x.com/?s=20`, stay unchanged.
+Arcadia handles visible URLs and links behind text in messages and media captions.
+
+- **X** — Arcadia replaces `x.com` with `fixupx.com`, removes the query string and keeps fragments like `#details`. Links without a path stay unchanged.
+- **Bilibili** — Arcadia converts `b23.tv` and Bilibili video links to `https://www.bilibili.com/video/…`. It keeps the AV or BV ID and the part number (`p`), and removes other parameters and fragments. For example, `b23.tv/BV1GJ411x7h7?p=2&share_source=copy` becomes `https://www.bilibili.com/video/BV1GJ411x7h7?p=2`.
+
+Arcadia reads AV and BV IDs locally. For other short codes it sends a `HEAD` request to `b23.tv` without the query string and reads the redirect without loading the video page. A part number on the shared link takes precedence over the redirect's part number. Arcadia caches successful lookups in memory for up to an hour and leaves unresolved and non-video links unchanged.
 
 ## Quick start
 

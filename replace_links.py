@@ -1,9 +1,11 @@
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from urllib.parse import urlsplit
 
 from telegram import Message, MessageEntity
 from telegram.constants import MessageLimit
+
+from bilibili import BilibiliResolver
 
 # Require a nonempty path segment before any query or fragment.
 _X_HOST = re.compile(r"^((?:https?:)?//)?(?:www\.)?x\.com(?=/+[^/?#\s])", re.IGNORECASE)
@@ -17,25 +19,38 @@ def _rewrite_x_url(url: str) -> str:
     return urlsplit(rewritten)._replace(query="").geturl()
 
 
-def iter_x_link_replies(message: Message) -> Iterator[str]:
-    """Group unique corrected URLs in reading order without splitting a link."""
+def message_links(message: Message) -> dict[MessageEntity, str]:
+    """Return visible URLs and link targets in reading order."""
     types = [MessageEntity.URL, MessageEntity.TEXT_LINK]
     entities = (
         message.parse_entities(types)
         if message.text
         else message.parse_caption_entities(types)
     )
-    seen: set[str] = set()
-    reply = ""
+    links = {}
     for entity in sorted(entities, key=lambda item: item.offset):
         url = entity.url if entity.type == MessageEntity.TEXT_LINK else entities[entity]
-        if not url:
-            continue
-        corrected = _rewrite_x_url(url)
-        if corrected == url or corrected in seen:
-            continue
-        seen.add(corrected)
+        if url:
+            links[entity] = url
+    return links
 
+
+async def corrected_links(
+    links: Mapping[MessageEntity, str], resolver: BilibiliResolver
+) -> dict[MessageEntity, str]:
+    videos = await resolver.resolve(links.values())
+    corrections = {}
+    for entity, url in links.items():
+        corrected = videos.get(url) or _rewrite_x_url(url)
+        if corrected != url:
+            corrections[entity] = corrected
+    return corrections
+
+
+def iter_link_replies(urls: Iterable[str]) -> Iterator[str]:
+    """Group unique corrected URLs in reading order without splitting a link."""
+    reply = ""
+    for corrected in dict.fromkeys(urls):
         if len(corrected) > MessageLimit.MAX_TEXT_LENGTH:
             continue
         if reply and len(reply) + 1 + len(corrected) > MessageLimit.MAX_TEXT_LENGTH:
@@ -47,30 +62,17 @@ def iter_x_link_replies(message: Message) -> Iterator[str]:
         yield reply
 
 
-def _utf16_length(text: str) -> int:
-    return sum(2 if ord(char) > 0xFFFF else 1 for char in text)
-
-
-def _utf16_index_to_py_index(text: str, offset: int) -> int:
-    count = 0
-    for index, char in enumerate(text):
-        if count >= offset:
-            return index
-        count += 2 if ord(char) > 0xFFFF else 1
-    return len(text)
-
-
 def _clone_entity(
     entity: MessageEntity,
     *,
-    offset: int | None = None,
-    length: int | None = None,
+    offset: int,
+    length: int,
     url: str | None = None,
 ) -> MessageEntity:
     return MessageEntity(
         type=entity.type,
-        offset=entity.offset if offset is None else offset,
-        length=entity.length if length is None else length,
+        offset=offset,
+        length=length,
         url=entity.url if url is None else url,
         user=entity.user,
         language=entity.language,
@@ -79,51 +81,42 @@ def _clone_entity(
     )
 
 
-def replace_x_links_in_text(
-    text: str, entities: Sequence[MessageEntity] | None
-) -> tuple[str, list[MessageEntity] | None, bool]:
-    if not entities:
-        return text, None, False
-
-    indexed_entities = list(enumerate(entities))
-    ordered_entities = sorted(
-        indexed_entities, key=lambda item: (item[1].offset, item[0])
+def replace_links_in_text(
+    text: str,
+    entities: Sequence[MessageEntity],
+    corrections: Mapping[MessageEntity, str],
+) -> tuple[str, list[MessageEntity]]:
+    # Telegram measures both offsets and lengths in UTF-16 code units.
+    data = bytearray(text, "utf-16-le")
+    edits = sorted(
+        (entity.offset, entity.offset + entity.length, url.encode("utf-16-le"))
+        for entity, url in corrections.items()
+        if entity.type == MessageEntity.URL
     )
-    updated_entities_by_index: dict[int, MessageEntity] = {}
-    changed = False
-    shift = 0
+    for start, end, replacement in reversed(edits):
+        data[2 * start : 2 * end] = replacement
 
-    for index, entity in ordered_entities:
-        new_offset = entity.offset + shift
-        new_entity = entity
+    def shifted(position: int) -> int:
+        shift = 0
+        for start, end, replacement in edits:
+            if position <= start:
+                break
+            new_end = start + len(replacement) // 2
+            if position < end:
+                return min(position, new_end) + shift
+            shift += new_end - end
+        return position + shift
 
-        if entity.type == "text_link" and entity.url:
-            new_url = _rewrite_x_url(entity.url)
-            if new_url != entity.url:
-                new_entity = _clone_entity(entity, offset=new_offset, url=new_url)
-                changed = True
+    updated = []
+    for entity in entities:
+        # Adjust both ends so formatting around a rewritten URL still fits.
+        start = shifted(entity.offset)
+        end = shifted(entity.offset + entity.length)
+        if start == end:  # Formatting applied only to a removed query string.
+            continue
+        url = (
+            corrections.get(entity) if entity.type == MessageEntity.TEXT_LINK else None
+        )
+        updated.append(_clone_entity(entity, offset=start, length=end - start, url=url))
 
-        elif entity.type == "url":
-            start_utf16 = new_offset
-            end_utf16 = new_offset + entity.length
-            start_index = _utf16_index_to_py_index(text, start_utf16)
-            end_index = _utf16_index_to_py_index(text, end_utf16)
-            segment = text[start_index:end_index]
-            replaced = _rewrite_x_url(segment)
-            if replaced != segment:
-                text = text[:start_index] + replaced + text[end_index:]
-                length_shift = _utf16_length(replaced) - _utf16_length(segment)
-                new_entity = _clone_entity(
-                    entity,
-                    offset=new_offset,
-                    length=entity.length + length_shift,
-                )
-                changed = True
-                shift += length_shift
-        if new_entity is entity and new_offset != entity.offset:
-            new_entity = _clone_entity(entity, offset=new_offset)
-
-        updated_entities_by_index[index] = new_entity
-
-    updated_entities = [updated_entities_by_index[idx] for idx in range(len(entities))]
-    return text, updated_entities, changed
+    return data.decode("utf-16-le"), updated

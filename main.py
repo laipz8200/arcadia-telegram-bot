@@ -1,6 +1,7 @@
 import logging
 import os
 
+import httpx
 from telegram import BusinessConnection, Chat, Message, Update
 from telegram.error import BadRequest, Forbidden
 from telegram.ext import (
@@ -11,7 +12,13 @@ from telegram.ext import (
     filters,
 )
 
-from replace_links import iter_x_link_replies, replace_x_links_in_text
+from bilibili import BilibiliResolver
+from replace_links import (
+    corrected_links,
+    iter_link_replies,
+    message_links,
+    replace_links_in_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +67,10 @@ async def handle_group_message(
     if message.from_user and message.from_user.is_bot and not message.sender_chat:
         return
 
+    links = message_links(message)
+    corrections = await corrected_links(links, context.bot_data["bilibili"])
     try:
-        for reply in iter_x_link_replies(message):
+        for reply in iter_link_replies(corrections.values()):
             await message.reply_text(reply, do_quote=True)
     except (BadRequest, Forbidden) as error:
         logger.warning("Telegram rejected a group reply: %s", error)
@@ -72,16 +81,23 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if message is None or not (text := message.text or message.caption):
         return
 
-    entities = message.entities if message.text else message.caption_entities
-    updated_text, updated_entities, changed = replace_x_links_in_text(text, entities)
-    if not changed:
+    links = message_links(message)
+    if not links:
         return
 
     try:
+        # Never resolve short links from incoming or ineligible private messages.
         if update.channel_post is None and not await _can_edit_private_message(
             message, context
         ):
             return
+        corrections = await corrected_links(links, context.bot_data["bilibili"])
+        if not corrections:
+            return
+        entities = message.entities if message.text else message.caption_entities
+        updated_text, updated_entities = replace_links_in_text(
+            text, entities, corrections
+        )
         if message.text:
             await message.edit_text(updated_text, entities=updated_entities)
         else:
@@ -100,7 +116,8 @@ def _get_bot_token() -> str:
     return token
 
 
-def register_handlers(application: Application) -> None:
+def register_handlers(application: Application, client: httpx.AsyncClient) -> None:
+    application.bot_data["bilibili"] = BilibiliResolver(client)
     application.add_handler(BusinessConnectionHandler(handle_business_connection))
     application.add_handler(
         MessageHandler(
@@ -117,8 +134,14 @@ def register_handlers(application: Application) -> None:
 
 
 def run_bot() -> None:
-    application = Application.builder().token(_get_bot_token()).build()
-    register_handlers(application)
+    token = _get_bot_token()
+    client = httpx.AsyncClient(limits=httpx.Limits(max_connections=8))
+
+    async def close_client(_: Application) -> None:
+        await client.aclose()
+
+    application = Application.builder().token(token).post_shutdown(close_client).build()
+    register_handlers(application, client)
     logger.info("Starting bot polling")
     application.run_polling(
         allowed_updates=[
@@ -133,6 +156,8 @@ def run_bot() -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    # HTTPX logs full request URLs, including short codes and bot tokens, at INFO.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     run_bot()
 
 
