@@ -25,18 +25,35 @@ Arcadia reads AV and BV IDs locally. For other short codes it sends a `HEAD` req
 
 ## Quick start
 
-You'll need [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.13 or later.
+Send `/newbot` to [@BotFather](https://t.me/BotFather) to create a bot. Keep the token private and **choose one setup per token**.
 
-1. Send `/newbot` to [@BotFather](https://t.me/BotFather) to create a bot.
-2. Set the `TELEGRAM_BOT_TOKEN` environment variable to the token you receive. Keep it private.
-3. Start Arcadia from the repository root and leave it running.
+Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) on the machine that will run the bot. uv can [download Python 3.13](https://docs.astral.sh/uv/guides/install-python/) for the bot automatically. If you don't already have a checkout, clone the repository there.
 
 ```bash
-uv sync
-uv run python main.py
+git clone https://github.com/laipz8200/arcadia-telegram-bot.git ~/arcadia-telegram-bot
+cd ~/arcadia-telegram-bot
 ```
 
-On a Linux server, [install `arcadia-telegram-bot` as a user service](deploy/README.md) to start at boot and follow updates to `main` automatically.
+### Linux server with automatic updates
+
+Both installation methods use the server's clone at `~/arcadia-telegram-bot`. The server needs systemd, tar and Python 3.11+ for the launcher. Stop any manually started copy of the bot before installing.
+
+| Where to run the installer | Command |
+| --- | --- |
+| On the server, from `~/arcadia-telegram-bot` | `bash deploy/install.sh` |
+| On your computer, from a local checkout | `bash deploy/install.sh my-server` (replace `my-server` with your SSH alias) |
+
+Enter your token at the hidden prompt. After installation, you can disconnect. The `arcadia-telegram-bot` user service starts at boot and checks `main` for updates about once a minute. See the [deployment guide](deploy/README.md) for logs and service commands.
+
+### Run locally
+
+Set the `TELEGRAM_BOT_TOKEN` environment variable in your shell, then run the bot from the repository root.
+
+```bash
+uv run --locked --no-dev python -m main
+```
+
+Keep the terminal open while the bot runs. Press **Ctrl+C** to stop it.
 
 ## Connect a chat
 
