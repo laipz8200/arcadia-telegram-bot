@@ -88,3 +88,39 @@ def test_removing_tracking_query_shifts_following_entities() -> None:
     assert updated_entities[0].length == len(expected_url)
     assert updated_entities[1].offset == 4 + len(expected_url)
     assert updated_entities[1].length == len(other_url)
+
+
+@pytest.mark.parametrize("entity_type", ["url", "text_link"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://fixupx.com/user/status/123",
+        "https://examplex.com/?keep=1",
+        "https://x.com.example.org/?keep=1",
+        "https://example.org/x.com?next=https://x.com",
+    ],
+)
+def test_only_rewrite_x_hosts(entity_type: str, url: str) -> None:
+    text = url if entity_type == "url" else "Link"
+    entity = MessageEntity(
+        type=entity_type,
+        offset=0,
+        length=len(text),
+        url=url if entity_type == "text_link" else None,
+    )
+
+    updated_text, updated_entities, changed = replace_x_links_in_text(text, [entity])
+
+    assert not changed
+    assert updated_text == text
+    assert updated_entities[0].url == entity.url
+
+
+def test_bare_url_rewrites_only_the_host() -> None:
+    text = "x.com/user/x.com?s=20#x.com"
+    entity = MessageEntity(type="url", offset=0, length=len(text))
+
+    updated_text, _, changed = replace_x_links_in_text(text, [entity])
+
+    assert changed
+    assert updated_text == "fixupx.com/user/x.com#x.com"

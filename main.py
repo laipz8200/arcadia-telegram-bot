@@ -1,37 +1,79 @@
 import logging
 import os
 
-from telegram import Update
+from telegram import BusinessConnection, Chat, Message, Update
+from telegram.error import BadRequest, Forbidden
+from telegram.ext import (
+    Application,
+    BusinessConnectionHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
 from replace_links import replace_x_links_in_text
-from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 logger = logging.getLogger(__name__)
 
 
-async def handle_channel_post(
+def _editable_owner(connection: BusinessConnection) -> int | None:
+    if connection.is_enabled and connection.rights and connection.rights.can_reply:
+        return connection.user.id
+    return None
+
+
+async def handle_business_connection(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    del context
-    message = update.channel_post
-    if message is None:
+    if connection := update.business_connection:
+        owners = context.bot_data.setdefault("business_owners", {})
+        owners[connection.id] = _editable_owner(connection)
+
+
+async def _can_edit_private_message(
+    message: Message, context: ContextTypes.DEFAULT_TYPE
+) -> bool:
+    connection_id = message.business_connection_id
+    if (
+        message.chat.type != Chat.PRIVATE
+        or not connection_id
+        or message.from_user is None
+        or message.sender_business_bot is not None
+    ):
+        return False
+
+    owners = context.bot_data.setdefault("business_owners", {})
+    if connection_id not in owners:
+        # The account may have connected before this polling session started.
+        connection = await context.bot.get_business_connection(connection_id)
+        owners[connection_id] = _editable_owner(connection)
+    return message.from_user.id == owners[connection_id]
+
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    if message is None or not (text := message.text or message.caption):
         return
 
-    if message.text:
-        updated_text, updated_entities, changed = replace_x_links_in_text(
-            message.text, message.entities
-        )
-        if changed:
+    entities = message.entities if message.text else message.caption_entities
+    updated_text, updated_entities, changed = replace_x_links_in_text(text, entities)
+    if not changed:
+        return
+
+    try:
+        if update.channel_post is None and not await _can_edit_private_message(
+            message, context
+        ):
+            return
+        if message.text:
             await message.edit_text(updated_text, entities=updated_entities)
-        return
-
-    if message.caption:
-        updated_caption, updated_entities, changed = replace_x_links_in_text(
-            message.caption, message.caption_entities
-        )
-        if changed:
-            await message.edit_caption(
-                updated_caption, caption_entities=updated_entities
-            )
+        else:
+            await message.edit_caption(updated_text, caption_entities=updated_entities)
+    except (BadRequest, Forbidden) as error:
+        if update.channel_post is not None:
+            raise
+        # Telegram also enforces a per-chat window for business edits.
+        logger.warning("Telegram rejected a private chat edit: %s", error)
 
 
 def _get_bot_token() -> str:
@@ -41,14 +83,28 @@ def _get_bot_token() -> str:
     return token
 
 
-def run_bot() -> None:
-    application = Application.builder().token(_get_bot_token()).build()
+def register_handlers(application: Application) -> None:
+    application.add_handler(BusinessConnectionHandler(handle_business_connection))
     application.add_handler(
-        MessageHandler(filters.UpdateType.CHANNEL_POST, handle_channel_post)
+        MessageHandler(
+            filters.UpdateType.CHANNEL_POST | filters.UpdateType.BUSINESS_MESSAGES,
+            handle_message,
+        )
     )
 
+
+def run_bot() -> None:
+    application = Application.builder().token(_get_bot_token()).build()
+    register_handlers(application)
     logger.info("Starting bot polling")
-    application.run_polling()
+    application.run_polling(
+        allowed_updates=[
+            Update.CHANNEL_POST,
+            Update.BUSINESS_CONNECTION,
+            Update.BUSINESS_MESSAGE,
+            Update.EDITED_BUSINESS_MESSAGE,
+        ]
+    )
 
 
 def main() -> None:

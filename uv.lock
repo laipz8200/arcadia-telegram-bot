@@ -29,7 +29,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "python-telegram-bot", specifier = ">=21.0" }]
+requires-dist = [{ name = "python-telegram-bot", specifier = ">=22.1" }]
 
 [package.metadata.requires-dev]
 dev = [
