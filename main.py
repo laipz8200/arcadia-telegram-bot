@@ -12,13 +12,11 @@ from telegram.ext import (
     filters,
 )
 
-from bilibili import BilibiliResolver
-from replace_links import (
-    corrected_links,
-    iter_link_replies,
-    message_links,
-    replace_links_in_text,
-)
+from adapters.bilibili import BilibiliResolver
+from adapters.x import XResolver
+from application import CleanLinks
+from domain import Edit, MessageLinks, Reply, Scope
+from replace_links import iter_link_replies, message_links, replace_links_in_text
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +62,17 @@ async def handle_group_message(
     if message is None:
         return
     # Anonymous group admins can appear as a bot acting on behalf of the chat.
-    if message.from_user and message.from_user.is_bot and not message.sender_chat:
+    bot_only = bool(
+        message.from_user and message.from_user.is_bot and not message.sender_chat
+    )
+    request = MessageLinks(
+        Scope.GROUP, tuple(message_links(message).values()), bot_only=bot_only
+    )
+    plan = await context.bot_data["clean_links"].execute(request)
+    if not isinstance(plan, Reply):
         return
-
-    links = message_links(message)
-    corrections = await corrected_links(links, context.bot_data["bilibili"])
     try:
-        for reply in iter_link_replies(corrections.values()):
+        for reply in iter_link_replies(plan.ordered_targets):
             await message.reply_text(reply, do_quote=True)
     except (BadRequest, Forbidden) as error:
         logger.warning("Telegram rejected a group reply: %s", error)
@@ -86,17 +88,19 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     try:
-        # Never resolve short links from incoming or ineligible private messages.
-        if update.channel_post is None and not await _can_edit_private_message(
-            message, context
-        ):
-            return
-        corrections = await corrected_links(links, context.bot_data["bilibili"])
-        if not corrections:
+        channel = update.channel_post is not None
+        request = MessageLinks(
+            Scope.CHANNEL if channel else Scope.PRIVATE,
+            tuple(links.values()),
+            authorized_owner=not channel
+            and await _can_edit_private_message(message, context),
+        )
+        plan = await context.bot_data["clean_links"].execute(request)
+        if not isinstance(plan, Edit):
             return
         entities = message.entities if message.text else message.caption_entities
         updated_text, updated_entities = replace_links_in_text(
-            text, entities, corrections
+            text, entities, links, plan.replacements
         )
         if message.text:
             await message.edit_text(updated_text, entities=updated_entities)
@@ -117,7 +121,9 @@ def _get_bot_token() -> str:
 
 
 def register_handlers(application: Application, client: httpx.AsyncClient) -> None:
-    application.bot_data["bilibili"] = BilibiliResolver(client)
+    application.bot_data["clean_links"] = CleanLinks(
+        (BilibiliResolver(client), XResolver())
+    )
     application.add_handler(BusinessConnectionHandler(handle_business_connection))
     application.add_handler(
         MessageHandler(

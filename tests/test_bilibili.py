@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-import bilibili
-from bilibili import BilibiliResolver
+from adapters import bilibili
+from adapters.bilibili import BilibiliResolver
 
 SHORT = "https://b23.tv/AbC123x"
 VIDEO = "https://www.bilibili.com/video/BV1GJ411x7h7"

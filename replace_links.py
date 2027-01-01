@@ -1,22 +1,7 @@
-import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from urllib.parse import urlsplit
 
 from telegram import Message, MessageEntity
 from telegram.constants import MessageLimit
-
-from bilibili import BilibiliResolver
-
-# Require a nonempty path segment before any query or fragment.
-_X_HOST = re.compile(r"^((?:https?:)?//)?(?:www\.)?x\.com(?=/+[^/?#\s])", re.IGNORECASE)
-
-
-def _rewrite_x_url(url: str) -> str:
-    # Match only the host, including in bare URLs. Edits can come back as updates.
-    rewritten, count = _X_HOST.subn(r"\1fixupx.com", url)
-    if not count:
-        return url
-    return urlsplit(rewritten)._replace(query="").geturl()
 
 
 def message_links(message: Message) -> dict[MessageEntity, str]:
@@ -35,22 +20,10 @@ def message_links(message: Message) -> dict[MessageEntity, str]:
     return links
 
 
-async def corrected_links(
-    links: Mapping[MessageEntity, str], resolver: BilibiliResolver
-) -> dict[MessageEntity, str]:
-    videos = await resolver.resolve(links.values())
-    corrections = {}
-    for entity, url in links.items():
-        corrected = videos.get(url) or _rewrite_x_url(url)
-        if corrected != url:
-            corrections[entity] = corrected
-    return corrections
-
-
 def iter_link_replies(urls: Iterable[str]) -> Iterator[str]:
-    """Group unique corrected URLs in reading order without splitting a link."""
+    """Fit the ordered targets into replies without splitting a link."""
     reply = ""
-    for corrected in dict.fromkeys(urls):
+    for corrected in urls:
         if len(corrected) > MessageLimit.MAX_TEXT_LENGTH:
             continue
         if reply and len(reply) + 1 + len(corrected) > MessageLimit.MAX_TEXT_LENGTH:
@@ -84,14 +57,19 @@ def _clone_entity(
 def replace_links_in_text(
     text: str,
     entities: Sequence[MessageEntity],
-    corrections: Mapping[MessageEntity, str],
+    links: Mapping[MessageEntity, str],
+    replacements: Mapping[str, str],
 ) -> tuple[str, list[MessageEntity]]:
     # Telegram measures both offsets and lengths in UTF-16 code units.
     data = bytearray(text, "utf-16-le")
     edits = sorted(
-        (entity.offset, entity.offset + entity.length, url.encode("utf-16-le"))
-        for entity, url in corrections.items()
-        if entity.type == MessageEntity.URL
+        (
+            entity.offset,
+            entity.offset + entity.length,
+            replacements[url].encode("utf-16-le"),
+        )
+        for entity, url in links.items()
+        if entity.type == MessageEntity.URL and url in replacements
     )
     for start, end, replacement in reversed(edits):
         data[2 * start : 2 * end] = replacement
@@ -115,7 +93,9 @@ def replace_links_in_text(
         if start == end:  # Formatting applied only to a removed query string.
             continue
         url = (
-            corrections.get(entity) if entity.type == MessageEntity.TEXT_LINK else None
+            replacements.get(entity.url)
+            if entity.type == MessageEntity.TEXT_LINK and entity.url
+            else None
         )
         updated.append(_clone_entity(entity, offset=start, length=end - start, url=url))
 
