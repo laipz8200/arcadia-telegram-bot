@@ -12,7 +12,8 @@ uses the existing clone at `~/arcadia-telegram-bot`. Anyone who can change
 its `origin/main` can run code as this account, so restrict write access to
 the branch.
 
-From the repository on your computer, run this command with your SSH alias.
+Stop any manually started copy of the bot before the first install. Then run
+this command from the repository on your computer with your SSH alias.
 You can do this before merging the installer into `main`.
 
 ```bash
@@ -21,9 +22,6 @@ bash deploy/install.sh my-server
 
 Enter the bot token at the hidden prompt. The installer saves it on the
 server in `~/.config/arcadia-telegram-bot/bot.env` with mode `0600`.
-If it detects `uv` running in the clone in tmux, it waits for you to press
-**Ctrl+C** in the bot's pane and **Enter** in the installer. Stop any other
-manually started poller before installing.
 
 You can now disconnect. The installer enables [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 so the service runs after logout and starts at boot. If your server requires

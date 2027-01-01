@@ -49,13 +49,6 @@ fi
 install -m 600 run.py "$state/run.py"
 install -m 644 arcadia.service "$units/arcadia.service"
 systemctl --user daemon-reload
-
-# Leave the existing pane alone. The operator can stop its poller at handoff.
-while tmux list-panes -a -F '#{pane_current_command} #{pane_current_path}' 2>/dev/null |
-        grep -Fxq "uv $repo"; do
-    read -rp 'Stop the bot with Ctrl+C in its tmux pane, then press Enter here. '
-done
-
 systemctl --user enable arcadia.service
 systemctl --user restart arcadia.service
 echo 'Arcadia launcher started. Follow deployments with journalctl --user -u arcadia -f'
