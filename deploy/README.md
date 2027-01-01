@@ -7,10 +7,11 @@ GitHub needs no access to the server.
 ## One-time setup
 
 Use a regular account with systemd, Git, tar, Python 3.11+ and
-[uv](https://docs.astral.sh/uv/getting-started/installation/). The installer
-uses the existing clone at `~/arcadia-telegram-bot`. Anyone who can change
-its `origin/main` can run code as this account, so restrict write access to
-the branch.
+[uv](https://docs.astral.sh/uv/getting-started/installation/). The SSH installer
+clones the public repository over HTTPS if `~/arcadia-telegram-bot` is missing
+on the server. It reuses an existing checkout and leaves its `origin` unchanged.
+Anyone who can change that remote's `main` branch can run code as this account,
+so restrict write access to the branch.
 
 Stop any manually started copy of the bot before the first install. If you're
 already on the server, run `bash deploy/install.sh` from `~/arcadia-telegram-bot`.

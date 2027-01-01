@@ -27,7 +27,9 @@ Arcadia reads AV and BV IDs locally. For other short codes it sends a `HEAD` req
 
 Send `/newbot` to [@BotFather](https://t.me/BotFather) to create a bot. Keep the token private and **choose one setup per token**.
 
-Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) on the machine that will run the bot. uv can [download Python 3.13](https://docs.astral.sh/uv/guides/install-python/) for the bot automatically. If you don't already have a checkout, clone the repository there.
+Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) on the machine that will run the bot. uv can [download Python 3.13](https://docs.astral.sh/uv/guides/install-python/) for the bot automatically.
+
+Clone the repository where you'll run the commands below. For installation over SSH, that's your computer.
 
 ```bash
 git clone https://github.com/laipz8200/arcadia-telegram-bot.git ~/arcadia-telegram-bot
@@ -36,7 +38,7 @@ cd ~/arcadia-telegram-bot
 
 ### Linux server with automatic updates
 
-Both installation methods use the server's clone at `~/arcadia-telegram-bot`. The server needs systemd, tar and Python 3.11+ for the launcher. Stop any manually started copy of the bot before installing.
+The server needs systemd, tar and Python 3.11+ for the launcher. Stop any manually started copy of the bot before installing. The SSH installer creates `~/arcadia-telegram-bot` on the server if it's missing and reuses an existing clone.
 
 | Where to run the installer | Command |
 | --- | --- |

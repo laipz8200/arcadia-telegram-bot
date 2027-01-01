@@ -25,12 +25,21 @@ state="$HOME/.local/share/arcadia-telegram-bot"
 units="$HOME/.config/systemd/user"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 
-if [[ ! -f "$repo/main.py" || ! -f "$repo/uv.lock" ]] || ! git -C "$repo" remote get-url origin >/dev/null; then
-    echo "Clone arcadia-telegram-bot into $repo with an origin remote first." >&2
-    exit 1
-fi
 if ! command -v uv >/dev/null; then
     echo "Install uv for this account first." >&2
+    exit 1
+fi
+
+if [[ ! -e "$repo" && ! -L "$repo" ]]; then
+    git clone --origin origin --branch main --single-branch \
+        https://github.com/laipz8200/arcadia-telegram-bot.git "$repo"
+fi
+if [[ ! -e "$repo/.git" || ! -f "$repo/main.py" || ! -f "$repo/uv.lock" ]]; then
+    echo "$repo exists but isn't an arcadia-telegram-bot checkout. Move it aside or restore the clone first." >&2
+    exit 1
+fi
+if ! git -C "$repo" remote get-url origin >/dev/null 2>&1; then
+    echo "Configure an origin remote for $repo before installing." >&2
     exit 1
 fi
 
