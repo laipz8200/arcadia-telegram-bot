@@ -12,9 +12,10 @@ uses the existing clone at `~/arcadia-telegram-bot`. Anyone who can change
 its `origin/main` can run code as this account, so restrict write access to
 the branch.
 
-Stop any manually started copy of the bot before the first install. Then run
-this command from the repository on your computer with your SSH alias.
-You can do this before merging the installer into `main`.
+Stop any manually started copy of the bot before the first install. If you're
+already on the server, run `bash deploy/install.sh` from `~/arcadia-telegram-bot`.
+To install over SSH instead, run the following from your local checkout,
+replacing `my-server` with your SSH alias.
 
 ```bash
 bash deploy/install.sh my-server
