@@ -6,6 +6,7 @@ from telegram.ext import Application
 
 from adapters.bilibili import BilibiliResolver
 from adapters.telegram import ALLOWED_UPDATES, TelegramAdapter
+from adapters.tiktok import TikTokResolver
 from adapters.x import XResolver
 from application import CleanLinks
 from bot_logging import configure_logging, error_fields, event
@@ -21,7 +22,7 @@ def _get_bot_token() -> str:
 
 
 def register_handlers(application: Application, client: httpx.AsyncClient) -> None:
-    clean_links = CleanLinks([BilibiliResolver(client), XResolver()])
+    clean_links = CleanLinks([BilibiliResolver(client), XResolver(), TikTokResolver()])
     TelegramAdapter(clean_links).register_handlers(application)
 
 

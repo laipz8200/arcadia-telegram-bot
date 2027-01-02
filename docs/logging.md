@@ -71,6 +71,9 @@ classDiagram
         class XResolver {
             +resolve(urls) mapping
         }
+        class TikTokResolver {
+            +resolve(urls) mapping
+        }
     }
     namespace Infrastructure {
         class Logger
@@ -90,9 +93,11 @@ classDiagram
     CleanLinks --> "0..*" LinkResolver : resolves in order
     BilibiliResolver ..|> LinkResolver
     XResolver ..|> LinkResolver
+    TikTokResolver ..|> LinkResolver
     TelegramAdapter ..> Logger : delivery outcomes
     BilibiliResolver ..> Logger : lookup outcomes
     XResolver ..> Logger : matches
+    TikTokResolver ..> Logger : matches
     Logger ..> LogRecord : creates
     BotFormatter ..> LogRecord : reads
 ```

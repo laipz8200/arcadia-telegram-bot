@@ -519,6 +519,7 @@ def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
     caplog.set_level(logging.DEBUG, logger="adapters")
     second_started = asyncio.Event()
     other = "https://www.bilibili.com/video/av123"
+    tiktok = "https://vt.tiktok.com/ZAbC123/?_t=tracker"
 
     async def respond(request: httpx.Request) -> httpx.Response:
         if str(request.url) == SHORT:
@@ -528,10 +529,17 @@ def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
         return httpx.Response(302, headers={"Location": other})
 
     http = AsyncMock(side_effect=respond)
-    links = [SHORT, URL, "b23.tv/Another", f"{VIDEO}?share=xyz&p=2", f"{SHORT}?p=4"]
+    links = [
+        tiktok,
+        SHORT,
+        URL,
+        "b23.tv/Another",
+        f"{VIDEO}?share=xyz&p=2",
+        f"{SHORT}?p=4",
+    ]
     message = {
         **GROUP_MESSAGE,
-        "text": "a b c d e",
+        "text": "a b c d e f",
         "entities": [
             {"type": "text_link", "offset": 2 * i, "length": 1, "url": url}
             for i, url in enumerate(links)
@@ -544,6 +552,8 @@ def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
     assert events(caplog)[-1].event == "delivery"
     output = " ".join(BotFormatter().format(r) for r in events(caplog))
     for private in [
+        "ZAbC123",
+        "tracker",
         SHORT,
         "AbC123x",
         "Another",
@@ -556,6 +566,7 @@ def test_group_resolves_concurrently_and_deduplicates_in_reading_order(
     assert http.await_count == 2
     bot.send_message.assert_awaited_once()
     assert bot.send_message.await_args.kwargs["text"] == (
+        "https://vt.tiktokfix.com/ZAbC123/\n"
         f"{VIDEO}?p=2\n{CLEAN_URL}\n{other}\n{VIDEO}?p=4"
     )
     bot.edit_message_text.assert_not_awaited()
