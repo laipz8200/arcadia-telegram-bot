@@ -2,7 +2,7 @@
 
 # Arcadia Telegram Bot
 
-Clean X and Bilibili links and expand `b23.tv` video links.
+Clean X, TikTok and Bilibili links and expand `b23.tv` video links.
 
 <p><img src="docs/group-reply.svg" width="560" alt="In a group, you share x.com/telegram?s=20. Arcadia replies with fixupx.com/telegram and leaves your message intact."></p>
 
@@ -19,9 +19,12 @@ Clean X and Bilibili links and expand `b23.tv` video links.
 Arcadia handles visible URLs and links behind text in messages and media captions.
 
 - **X** — Arcadia replaces `x.com` with `fixupx.com`, removes the query string and keeps fragments like `#details`. Links without a path stay unchanged.
+- **TikTok** — Arcadia rewrites `vm.tiktok.com`, `vt.tiktok.com`, `www.tiktok.com/t/…` and `/@user/video/…` links for [TikTokFix](https://tiktokfix.com/). It keeps the subdomain, path and fragment and removes the query string. For example, `https://vt.tiktok.com/ZAbC123/?_t=abc` becomes `https://vt.tiktokfix.com/ZAbC123/`.
 - **Bilibili** — Arcadia converts `b23.tv` and Bilibili video links to `https://www.bilibili.com/video/…`. It keeps the AV or BV ID and the part number (`p`), and removes other parameters and fragments. For example, `b23.tv/BV1GJ411x7h7?p=2&share_source=copy` becomes `https://www.bilibili.com/video/BV1GJ411x7h7?p=2`.
 
-Arcadia reads AV and BV IDs locally. For other short codes it sends a `HEAD` request to `b23.tv` without the query string and reads the redirect without loading the video page. A part number on the shared link takes precedence over the redirect's part number. Arcadia caches successful lookups in memory for up to an hour and leaves unresolved and non-video links unchanged.
+Arcadia reads AV and BV IDs locally. For other `b23.tv` short codes it sends a `HEAD` request without the query string and reads the redirect without loading the video page. A part number on the shared link takes precedence over the redirect's part number. Arcadia caches successful lookups in memory for up to an hour and leaves unresolved and non-video links unchanged.
+
+Arcadia rewrites TikTok links locally. When Telegram requests a preview or someone opens the link, TikTokFix receives the path, including any short code. Previews and inline playback depend on TikTokFix and Telegram.
 
 ## Quick start
 
